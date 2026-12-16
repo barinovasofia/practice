@@ -21,6 +21,16 @@ def get_db_connection():
     )
 
 
+def read_sql_file(path):
+    raw = open(path, "rb").read()
+    for enc in ("utf-16", "utf-8-sig", "utf-8", "cp1251"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin1")
+
+
 @app.route("/ping-db")
 def ping_db():
     try:
@@ -40,8 +50,7 @@ def init_db():
     try:
         conn = get_db_connection()
         cur = conn.cursor()
-        with open("helpdesk_dump.sql", encoding="utf-8") as f:
-            sql = f.read()
+        sql = read_sql_file("helpdesk_dump.sql")
 
         errors = []
         for stmt in sql.split(";"):
