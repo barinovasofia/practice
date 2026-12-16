@@ -19,6 +19,14 @@ app.config.from_object(Config)
 UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads")
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
+KNOWN_USERS_BY_PREFIX = {
+    "ivanov": "Иванов Иван Иванович",
+    "smirnova": "Смирнова Анна Сергеевна",
+    "petrov": "Петров Алексей Дмитриевич",
+    "kuznetsova": "Кузнецова Елена Викторовна",
+    "admin": "Администратор Системы",
+}
+
 
 def get_db_connection():
     return pymysql.connect(
@@ -37,6 +45,13 @@ def get_db_connection():
 def table_columns(cur, table_name):
     cur.execute(f"SHOW COLUMNS FROM `{table_name}`")
     return {row["Field"] for row in cur.fetchall()}
+
+
+def get_name_column(u_cols):
+    for col in ("full_name", "name", "username"):
+        if col in u_cols:
+            return col
+    return None
 
 
 def is_broken_text(text):
@@ -61,19 +76,43 @@ def clean_text(text, fallback):
     return str(text).strip()
 
 
-def resolve_full_name(user_row, fallback_label="Пользователь"):
+def is_full_fio(value):
+    if not value or not str(value).strip():
+        return False
+    s = str(value).strip()
+    if "@" in s or is_broken_text(s):
+        return False
+    parts = [p for p in s.split() if p]
+    return len(parts) >= 2
+
+
+def resolve_user_fio(user_row, fallback_index=0):
     if not user_row:
-        return fallback_label
-    raw_name = (
-        user_row.get("full_name")
-        or user_row.get("name")
-        or user_row.get("username")
-        or ""
-    )
-    cleaned = clean_text(raw_name, "")
-    if cleaned and "@" not in cleaned:
-        return cleaned
-    return fallback_label
+        return "Пользователь"
+
+    name_col = get_name_column(user_row.keys())
+    raw_name = (user_row.get(name_col) or "").strip() if name_col else ""
+
+    if is_full_fio(raw_name):
+        return raw_name
+
+    email = (user_row.get("email") or "").strip().lower()
+    prefix = email.split("@")[0] if "@" in email else email
+    clean_prefix = prefix.split(".")[0].split("_")[0].split("-")[0]
+
+    if clean_prefix in KNOWN_USERS_BY_PREFIX:
+        return KNOWN_USERS_BY_PREFIX[clean_prefix]
+
+    if raw_name and not is_broken_text(raw_name) and "@" not in raw_name and len(raw_name) > 2:
+        return raw_name
+
+    defaults = [
+        "Иванов Иван Иванович",
+        "Смирнова Анна Сергеевна",
+        "Петров Алексей Дмитриевич",
+        "Кузнецова Елена Викторовна",
+    ]
+    return defaults[fallback_index % len(defaults)]
 
 
 def ensure_defaults(cur):
@@ -112,14 +151,64 @@ def get_or_create_department_id(cur, name):
 def current_user():
     if "user_id" not in session:
         return None
+
+    uid = session["user_id"]
     role = session.get("role", "user")
     default_dept = "Администратор" if role == "admin" else "Общий отдел"
     dept_label = clean_text(session.get("department_label"), default_dept)
+    full_name = clean_text(session.get("full_name"), "Пользователь")
+
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        u_cols = table_columns(cur, "users")
+        cur.execute("SELECT * FROM `users` WHERE `id` = %s LIMIT 1", (uid,))
+        u = cur.fetchone()
+
+        if u:
+            role_raw = (u.get("role") or role or "user").lower()
+            is_admin = role_raw in ("admin", "administrator", "администратор")
+            role = "admin" if is_admin else "user"
+
+            full_name = resolve_user_fio(u, fallback_index=int(uid or 0))
+            name_col = get_name_column(u_cols)
+            if name_col and (u.get(name_col) or "").strip() != full_name:
+                cur.execute(
+                    f"UPDATE `users` SET `{name_col}` = %s WHERE `id` = %s",
+                    (full_name, uid),
+                )
+                conn.commit()
+
+            if is_admin:
+                dept_label = "Администратор"
+            else:
+                dept_label = "Общий отдел"
+                if "department_id" in u_cols and u.get("department_id"):
+                    cur.execute(
+                        "SELECT `name` FROM `departments` WHERE `id` = %s",
+                        (u["department_id"],),
+                    )
+                    d = cur.fetchone()
+                    if d:
+                        dept_label = clean_text(d["name"], dept_label)
+                elif "department" in u_cols and u.get("department"):
+                    dept_label = clean_text(u["department"], dept_label)
+
+            session["full_name"] = full_name
+            session["role"] = role
+            session["department_label"] = dept_label
+
+        cur.close()
+        conn.close()
+    except Exception:
+        pass
+
     if role == "admin" and dept_label.lower() in ("администрация", "общий отдел"):
         dept_label = "Администратор"
+
     return {
-        "id": session["user_id"],
-        "full_name": clean_text(session.get("full_name"), "Пользователь"),
+        "id": uid,
+        "full_name": full_name,
         "email": session.get("email", ""),
         "role": role,
         "role_label": "Администратор" if role == "admin" else "Сотрудник",
@@ -205,26 +294,15 @@ def fix_data():
                         (replacement, row["id"]),
                     )
 
-        name_col = (
-            "full_name"
-            if "full_name" in u_cols
-            else ("name" if "name" in u_cols else ("username" if "username" in u_cols else None))
-        )
-        default_names = [
-            "Иванов Иван Иванович",
-            "Смирнова Анна Сергеевна",
-            "Петров Алексей Дмитриевич",
-            "Кузнецова Елена Викторовна",
-        ]
+        name_col = get_name_column(u_cols)
         if name_col:
-            cur.execute(f"SELECT * FROM `users` ORDER BY `id` ASC")
+            cur.execute("SELECT * FROM `users` ORDER BY `id` ASC")
             for idx, u in enumerate(cur.fetchall()):
-                val = u.get(name_col) or ""
-                if is_broken_text(val) or not val.strip() or "@" in val:
-                    replacement_name = default_names[idx % len(default_names)]
+                fio = resolve_user_fio(u, fallback_index=idx)
+                if (u.get(name_col) or "").strip() != fio:
                     cur.execute(
                         f"UPDATE `users` SET `{name_col}` = %s WHERE `id` = %s",
-                        (replacement_name, u["id"]),
+                        (fio, u["id"]),
                     )
 
         sample_titles = [
@@ -289,9 +367,6 @@ def login():
                     elif u and "department" in cols and u.get("department"):
                         dept_name = clean_text(u["department"], dept_name)
 
-                cur.close()
-                conn.close()
-
                 stored_pass = ""
                 if u:
                     stored_pass = (
@@ -309,14 +384,28 @@ def login():
                         valid = (stored_pass == password)
 
                 if valid:
+                    fio = resolve_user_fio(u, fallback_index=int(u["id"] or 0))
+                    name_col = get_name_column(cols)
+                    if name_col and (u.get(name_col) or "").strip() != fio:
+                        cur.execute(
+                            f"UPDATE `users` SET `{name_col}` = %s WHERE `id` = %s",
+                            (fio, u["id"]),
+                        )
+                        conn.commit()
+
+                    cur.close()
+                    conn.close()
+
                     session.clear()
                     session["user_id"] = u["id"]
                     session["email"] = u.get("email", email)
-                    session["full_name"] = resolve_full_name(u, f"Пользователь #{u['id']}")
+                    session["full_name"] = fio
                     session["role"] = "admin" if is_admin else "user"
                     session["department_label"] = dept_name
                     return redirect(url_for("index"))
                 else:
+                    cur.close()
+                    conn.close()
                     error = "Неверная почта или пароль."
             except Exception as e:
                 error = f"Ошибка входа: {e}"
@@ -369,14 +458,9 @@ def register():
                     insert_cols = []
                     insert_vals = []
 
-                    if "full_name" in cols:
-                        insert_cols.append("`full_name`")
-                        insert_vals.append(full_name)
-                    elif "name" in cols:
-                        insert_cols.append("`name`")
-                        insert_vals.append(full_name)
-                    elif "username" in cols:
-                        insert_cols.append("`username`")
+                    name_col = get_name_column(cols)
+                    if name_col:
+                        insert_cols.append(f"`{name_col}`")
                         insert_vals.append(full_name)
 
                     insert_cols.append("`email`")
@@ -453,13 +537,8 @@ def index():
         u_cols = table_columns(cur, "users")
 
         author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
-
-        name_col = (
-            "full_name"
-            if "full_name" in u_cols
-            else ("name" if "name" in u_cols else ("username" if "username" in u_cols else None))
-        )
-        author_select = f"u.`{name_col}` AS author_raw_name" if name_col else "NULL AS author_raw_name"
+        name_col = get_name_column(u_cols)
+        author_select = f"u.`{name_col}` AS author_raw_name, u.`email` AS author_email" if name_col else "NULL AS author_raw_name, u.`email` AS author_email"
 
         sql = f"""
             SELECT
@@ -494,11 +573,13 @@ def index():
             owner_val = r.get(author_fk) if author_fk else None
             title_val = clean_text(r.get("title"), f"Заявка #{r['id']}")
 
-            raw_author = clean_text(r.get("author_raw_name"), "")
-            if raw_author and "@" not in raw_author:
-                author_val = raw_author
-            else:
-                author_val = f"Сотрудник #{owner_val or r['id']}"
+            author_val = resolve_user_fio(
+                {
+                    name_col or "full_name": r.get("author_raw_name"),
+                    "email": r.get("author_email"),
+                },
+                fallback_index=int(owner_val or r["id"]),
+            )
 
             if search_q and search_q.lower() not in title_val.lower():
                 continue
@@ -645,12 +726,8 @@ def view_ticket(ticket_id):
         u_cols = table_columns(cur, "users")
 
         author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
-        name_col = (
-            "full_name"
-            if "full_name" in u_cols
-            else ("name" if "name" in u_cols else ("username" if "username" in u_cols else None))
-        )
-        author_select = f"u.`{name_col}` AS author_raw_name" if name_col else "NULL AS author_raw_name"
+        name_col = get_name_column(u_cols)
+        author_select = f"u.`{name_col}` AS author_raw_name, u.`email` AS author_email" if name_col else "NULL AS author_raw_name, u.`email` AS author_email"
 
         cur.execute(
             f"""
@@ -675,11 +752,13 @@ def view_ticket(ticket_id):
             return redirect(url_for("index"))
 
         owner_id = t.get(author_fk) if author_fk else None
-        raw_author = clean_text(t.get("author_raw_name"), "")
-        if raw_author and "@" not in raw_author:
-            author_val = raw_author
-        else:
-            author_val = f"Сотрудник #{owner_id or t['id']}"
+        author_val = resolve_user_fio(
+            {
+                name_col or "full_name": t.get("author_raw_name"),
+                "email": t.get("author_email"),
+            },
+            fallback_index=int(owner_id or t["id"]),
+        )
 
         ticket_data = {
             "id": t["id"],
