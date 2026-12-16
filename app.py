@@ -44,7 +44,6 @@ def is_broken_text(text):
     if not text:
         return False
     s = str(text)
-    # Если есть символы псевдографики (U+2500..U+259F), управляющие символы или маркеры перекодировки
     for ch in s:
         code = ord(ch)
         if 0x2500 <= code <= 0x259F:
@@ -99,6 +98,11 @@ def get_or_create_department_id(cur, name):
 def current_user():
     if "user_id" not in session:
         return None
+    role = session.get("role", "user")
+    default_dept = "Администратор" if role == "admin" else "Общий отдел"
+    dept_label = clean_text(session.get("department_label"), default_dept)
+    if role == "admin" and dept_label.lower() in ("администрация", "общий отдел"):
+        dept_label = "Администратор"
     return {
         "id": session["user_id"],
         "full_name": clean_text(
@@ -106,12 +110,9 @@ def current_user():
             "Пользователь",
         ),
         "email": session.get("email", ""),
-        "role": session.get("role", "user"),
-        "role_label": "Администратор" if session.get("role") == "admin" else "Сотрудник",
-        "department_label": clean_text(
-            session.get("department_label"),
-            "Администрация" if session.get("role") == "admin" else "Общий отдел",
-        ),
+        "role": role,
+        "role_label": "Администратор" if role == "admin" else "Сотрудник",
+        "department_label": dept_label,
     }
 
 
@@ -261,14 +262,15 @@ def login():
                 role_raw = (u.get("role") or "user").lower() if u else "user"
                 is_admin = role_raw in ("admin", "administrator", "администратор")
 
-                dept_name = "Администрация" if is_admin else "Общий отдел"
-                if u and "department_id" in cols and u.get("department_id"):
-                    cur.execute("SELECT `name` FROM `departments` WHERE `id` = %s", (u["department_id"],))
-                    d = cur.fetchone()
-                    if d:
-                        dept_name = clean_text(d["name"], dept_name)
-                elif u and "department" in cols and u.get("department"):
-                    dept_name = clean_text(u["department"], dept_name)
+                dept_name = "Администратор" if is_admin else "Общий отдел"
+                if not is_admin:
+                    if u and "department_id" in cols and u.get("department_id"):
+                        cur.execute("SELECT `name` FROM `departments` WHERE `id` = %s", (u["department_id"],))
+                        d = cur.fetchone()
+                        if d:
+                            dept_name = clean_text(d["name"], dept_name)
+                    elif u and "department" in cols and u.get("department"):
+                        dept_name = clean_text(u["department"], dept_name)
 
                 cur.close()
                 conn.close()
@@ -326,7 +328,7 @@ def register():
         password = request.form.get("password") or ""
         confirm_password = request.form.get("confirm_password") or ""
 
-        department_label = "Администрация" if role == "admin" else (department or "Отдел оргтехники")
+        department_label = "Администратор" if role == "admin" else (department or "Отдел оргтехники")
 
         form_data = {
             "full_name": full_name,
