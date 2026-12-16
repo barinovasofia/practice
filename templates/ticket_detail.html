@@ -16,110 +16,325 @@
       min-height: 100vh;
       background: #f5f7fb;
       color: #1e293b;
-      padding: 28px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      min-height: 58px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 10px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #0f172a;
+      text-decoration: none;
+    }
+
+    .brand-icon {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: #4f46e5;
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .user-chip {
+      color: #334155;
+      font-weight: 500;
+    }
+
+    .dept-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      color: #475569;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .logout-btn {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .logout-btn:hover {
+      background: #f8fafc;
+      border-color: #94a3b8;
+    }
+
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: calc(100vh - 58px);
+    }
+
+    .sidebar {
+      width: 210px;
+      background: #ffffff;
+      border-right: 1px solid #e2e8f0;
+      padding: 18px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      color: #475569;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .nav-item:hover {
+      background: #f8fafc;
+      color: #0f172a;
+    }
+
+    .nav-item.active {
+      background: #eef2ff;
+      color: #4f46e5;
+      font-weight: 600;
+    }
+
+    .main-content {
+      flex: 1;
+      padding: 24px 28px;
+      max-width: 1040px;
+      min-width: 0;
+    }
+
+    .back-link {
+      display: inline-block;
+      font-size: 12px;
+      color: #64748b;
+      text-decoration: none;
+      margin-bottom: 10px;
+    }
+
+    .back-link:hover {
+      color: #0f172a;
     }
 
     .card {
-      max-width: 720px;
-      margin: 0 auto;
       background: #ffffff;
       border: 1px solid #e2e8f0;
-      border-radius: 14px;
-      padding: 26px;
-    }
-
-    .top-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 18px;
+      border-radius: 12px;
+      padding: 22px 24px;
     }
 
     .title {
       font-size: 20px;
       font-weight: 700;
       color: #0f172a;
+      margin-bottom: 14px;
     }
 
-    .back-link {
-      padding: 7px 13px;
-      border-radius: 8px;
-      border: 1px solid #cbd5e1;
-      color: #334155;
-      text-decoration: none;
-      font-size: 13px;
-    }
-
-    .meta {
+    .meta-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       gap: 12px;
-      padding: 14px;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
       margin-bottom: 18px;
       font-size: 13px;
     }
 
+    .meta-item {
+      padding: 10px 12px;
+      background: #f8fafc;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+    }
+
     .meta-label {
       color: #64748b;
-      font-size: 12px;
+      font-size: 11px;
       margin-bottom: 3px;
     }
 
     .desc-box {
-      padding: 16px;
+      padding: 14px;
+      background: #f8fafc;
       border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      background: #ffffff;
+      border-radius: 8px;
       font-size: 14px;
-      line-height: 1.55;
-      color: #1e293b;
+      line-height: 1.5;
       white-space: pre-wrap;
+      margin-bottom: 18px;
     }
 
-    .attach-box {
-      margin-top: 14px;
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
       font-size: 13px;
-      color: #475569;
+      font-weight: 500;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background: #4f46e5;
+      border-color: #4f46e5;
+      color: #ffffff;
+    }
+
+    .btn-del {
+      color: #dc2626;
+      border-color: #fecaca;
+    }
+
+    @media (max-width: 720px) {
+      .workspace {
+        flex-direction: column;
+      }
+      .sidebar {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid #e2e8f0;
+        flex-direction: row;
+        overflow-x: auto;
+        padding: 10px 12px;
+      }
+      .meta-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .topbar {
+        padding: 10px 14px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+
+      .brand span:last-child {
+        font-size: 14px;
+      }
+
+      .topbar-right {
+        width: 100%;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 12px;
+      }
+
+      .main-content {
+        padding: 14px 12px 28px;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="card">
-    <div class="top-row">
-      <h1 class="title">Заявка #{{ ticket.id }}: {{ ticket.title }}</h1>
-      <a href="/" class="back-link">Назад к списку</a>
+  <header class="topbar">
+    <a href="/" class="brand">
+      <span class="brand-icon">H</span>
+      <span>Helpdesk · Система учёта заявок</span>
+    </a>
+    <div class="topbar-right">
+      <span class="user-chip">{{ full_name }}</span>
+      <span class="dept-badge">{{ department_label }}</span>
+      <a href="/logout" class="logout-btn">Выйти</a>
     </div>
+  </header>
 
-    <div class="meta">
-      <div>
-        <div class="meta-label">Категория</div>
-        <div>{{ ticket.category }}</div>
-      </div>
-      <div>
-        <div class="meta-label">Отдел</div>
-        <div>{{ ticket.department }}</div>
-      </div>
-      <div>
-        <div class="meta-label">Приоритет</div>
-        <div>{{ ticket.priority }}</div>
-      </div>
-      <div>
-        <div class="meta-label">Статус и автор</div>
-        <div>{{ ticket.status }} · {{ ticket.author_name }}</div>
-      </div>
-    </div>
+  <div class="workspace">
+    <aside class="sidebar">
+      <a href="/" class="nav-item active">Главная</a>
+      <a href="/create" class="nav-item">+ Создать заявку</a>
+    </aside>
 
-    <div class="desc-box">{{ ticket.description }}</div>
+    <main class="main-content">
+      <a href="/" class="back-link">&lt; Назад к списку заявок</a>
+      <div class="card">
+        <h1 class="title">Заявка #{{ ticket.id }}: {{ ticket.title }}</h1>
 
-    {% if ticket.attachment %}
-      <div class="attach-box">
-        Вложение: <a href="/static/uploads/{{ ticket.attachment }}" target="_blank">{{ ticket.attachment }}</a>
+        <div class="meta-grid">
+          <div class="meta-item">
+            <div class="meta-label">Автор</div>
+            <div>{{ ticket.author_name }}</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">Отдел</div>
+            <div>{{ ticket.department }}</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">Категория</div>
+            <div>{{ ticket.category }}</div>
+          </div>
+          <div class="meta-item">
+            <div class="meta-label">Статус и приоритет</div>
+            <div>{{ ticket.status }} · {{ ticket.priority }}</div>
+          </div>
+        </div>
+
+        <div class="desc-box">{{ ticket.description }}</div>
+
+        {% if ticket.attachment %}
+          <p style="margin-bottom: 16px; font-size: 13px;">
+            Вложение: <a href="/static/uploads/{{ ticket.attachment }}" target="_blank">{{ ticket.attachment }}</a>
+          </p>
+        {% endif %}
+
+        <div class="actions">
+          <a href="/" class="btn">Назад</a>
+          {% if role == 'user' and ticket.owner_id is not none and ticket.owner_id == user_id %}
+            <a href="/tickets/{{ ticket.id }}/edit" class="btn btn-primary">Редактировать</a>
+            <form method="POST" action="/tickets/{{ ticket.id }}/delete">
+              <button type="submit" class="btn btn-del">Удалить</button>
+            </form>
+          {% endif %}
+        </div>
       </div>
-    {% endif %}
+    </main>
   </div>
 </body>
 </html>
