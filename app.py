@@ -7,6 +7,7 @@ from flask import (
     redirect,
     url_for,
     session,
+    jsonify,
 )
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -36,6 +37,15 @@ def get_db_connection():
 def table_columns(cur, table_name):
     cur.execute(f"SHOW COLUMNS FROM `{table_name}`")
     return {row["Field"] for row in cur.fetchall()}
+
+
+def is_garbled(text):
+    if not text:
+        return False
+    # Проверяем наличие управляющих символов и странных служебных знаков из битого дампа
+    bad_chars = sum(1 for ch in text if ord(ch) < 32 and ch not in ("\n", "\r", "\t"))
+    weird_punct = sum(1 for ch in text if ch in ("%", "$", "\\", "^", "~", "`"))
+    return bad_chars >= 2 or weird_punct >= 3
 
 
 def ensure_defaults(cur):
@@ -97,6 +107,79 @@ def render_page(template_name, **context):
     return render_template(template_name, **base)
 
 
+@app.route("/fix-data")
+def fix_data():
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        ensure_defaults(cur)
+
+        cat_fallback = ["Оборудование", "Учётные записи", "Доступы и права", "Прочее"]
+        cur.execute("SELECT `id`, `name` FROM `categories` ORDER BY `id` ASC")
+        for idx, row in enumerate(cur.fetchall()):
+            if is_garbled(row.get("name")):
+                replacement = cat_fallback[idx % len(cat_fallback)]
+                # Если такое имя уже есть, переносим ссылки и удаляем битый дубль
+                cur.execute("SELECT `id` FROM `categories` WHERE `name` = %s AND `id` != %s", (replacement, row["id"]))
+                existing = cur.fetchone()
+                t_cols = table_columns(cur, "tickets")
+                if existing and "category_id" in t_cols:
+                    cur.execute("UPDATE `tickets` SET `category_id` = %s WHERE `category_id` = %s", (existing["id"], row["id"]))
+                    cur.execute("DELETE FROM `categories` WHERE `id` = %s", (row["id"],))
+                else:
+                    cur.execute("UPDATE `categories` SET `name` = %s WHERE `id` = %s", (replacement, row["id"]))
+
+        dept_fallback = ["Отдел оргтехники", "Поддержка корп. системы", "Бухгалтерия", "Продажи"]
+        cur.execute("SELECT `id`, `name` FROM `departments` ORDER BY `id` ASC")
+        for idx, row in enumerate(cur.fetchall()):
+            if is_garbled(row.get("name")):
+                replacement = dept_fallback[idx % len(dept_fallback)]
+                cur.execute("SELECT `id` FROM `departments` WHERE `name` = %s AND `id` != %s", (replacement, row["id"]))
+                existing = cur.fetchone()
+                t_cols = table_columns(cur, "tickets")
+                u_cols = table_columns(cur, "users")
+                if existing:
+                    if "department_id" in t_cols:
+                        cur.execute("UPDATE `tickets` SET `department_id` = %s WHERE `department_id` = %s", (existing["id"], row["id"]))
+                    if "department_id" in u_cols:
+                        cur.execute("UPDATE `users` SET `department_id` = %s WHERE `department_id` = %s", (existing["id"], row["id"]))
+                    cur.execute("DELETE FROM `departments` WHERE `id` = %s", (row["id"],))
+                else:
+                    cur.execute("UPDATE `departments` SET `name` = %s WHERE `id` = %s", (replacement, row["id"]))
+
+        u_cols = table_columns(cur, "users")
+        name_col = "full_name" if "full_name" in u_cols else ("name" if "name" in u_cols else ("username" if "username" in u_cols else None))
+        if name_col:
+            cur.execute(f"SELECT `id`, `{name_col}`, `email` FROM `users` ORDER BY `id` ASC")
+            for u in cur.fetchall():
+                val = u.get(name_col) or ""
+                if is_garbled(val):
+                    clean_name = (u.get("email") or f"Сотрудник #{u['id']}").split("@")[0]
+                    cur.execute(f"UPDATE `users` SET `{name_col}` = %s WHERE `id` = %s", (clean_name, u["id"]))
+
+        t_cols = table_columns(cur, "tickets")
+        cur.execute("SELECT * FROM `tickets` ORDER BY `id` ASC")
+        for t in cur.fetchall():
+            updates = []
+            params = []
+            if is_garbled(t.get("title")):
+                updates.append("`title` = %s")
+                params.append(f"Заявка #{t['id']} (восстановлена)")
+            if "description" in t_cols and is_garbled(t.get("description")):
+                updates.append("`description` = %s")
+                params.append("Описание заявки было повреждено при импорте дампа. Отредактируйте при необходимости.")
+            if updates:
+                params.append(t["id"])
+                cur.execute(f"UPDATE `tickets` SET {', '.join(updates)} WHERE `id` = %s", tuple(params))
+
+        conn.commit()
+        cur.close()
+        conn.close()
+        return jsonify({"status": "fixed"})
+    except Exception as e:
+        return jsonify({"status": "error", "error": repr(e)}), 500
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     error = None
@@ -156,6 +239,8 @@ def login():
                         or u.get("email")
                         or "Пользователь"
                     )
+                    if is_garbled(full_name):
+                        full_name = (u.get("email") or "Пользователь").split("@")[0]
                     session["full_name"] = full_name
                     session["role"] = "admin" if is_admin else "user"
                     session["department_label"] = dept_name
@@ -338,6 +423,9 @@ def index():
             dept_val = r.get("department_name") or r.get("department") or "Общий отдел"
             prio_val = r.get("priority") or "medium"
             owner_val = r.get(author_fk) if author_fk else None
+            author_val = r.get("author_name") or "Пользователь"
+            if is_garbled(author_val):
+                author_val = f"Пользователь #{owner_val or r['id']}"
 
             if search_q and search_q.lower() not in (r.get("title") or "").lower():
                 continue
@@ -358,7 +446,7 @@ def index():
                 "department": dept_val,
                 "priority": prio_val,
                 "status": r.get("status") or "new",
-                "author_name": r.get("author_name") or "Пользователь",
+                "author_name": author_val,
                 "owner_id": owner_val,
             })
     except Exception as e:
@@ -516,6 +604,10 @@ def view_ticket(ticket_id):
             return redirect(url_for("index"))
 
         owner_id = t.get(author_fk) if author_fk else None
+        author_val = t.get("author_name") or "Пользователь"
+        if is_garbled(author_val):
+            author_val = f"Пользователь #{owner_id or t['id']}"
+
         ticket_data = {
             "id": t["id"],
             "title": t.get("title") or "",
@@ -524,7 +616,7 @@ def view_ticket(ticket_id):
             "department": t.get("department_name") or t.get("department") or "Общий отдел",
             "priority": t.get("priority") or "medium",
             "status": t.get("status") or "new",
-            "author_name": t.get("author_name") or "Пользователь",
+            "author_name": author_val,
             "owner_id": owner_id,
             "attachment": t.get("attachment") if "attachment" in t_cols else None,
             "created_at": t.get("created_at"),
