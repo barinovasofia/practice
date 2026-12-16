@@ -21,10 +21,10 @@
     }
 
     .topbar {
-      height: 58px;
+      min-height: 58px;
       background: #ffffff;
       border-bottom: 1px solid #e2e8f0;
-      padding: 0 24px;
+      padding: 10px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -52,6 +52,7 @@
       justify-content: center;
       font-size: 12px;
       font-weight: 700;
+      flex-shrink: 0;
     }
 
     .topbar-right {
@@ -59,6 +60,8 @@
       align-items: center;
       gap: 10px;
       font-size: 13px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
     }
 
     .user-chip {
@@ -73,6 +76,7 @@
       border: 1px solid #e2e8f0;
       color: #475569;
       font-size: 12px;
+      white-space: nowrap;
     }
 
     .logout-btn {
@@ -84,6 +88,7 @@
       text-decoration: none;
       font-size: 12px;
       font-weight: 500;
+      white-space: nowrap;
     }
 
     .logout-btn:hover {
@@ -117,6 +122,7 @@
       text-decoration: none;
       font-size: 14px;
       font-weight: 500;
+      white-space: nowrap;
     }
 
     .nav-item:hover {
@@ -133,6 +139,7 @@
       flex: 1;
       padding: 24px 32px 36px;
       max-width: 1120px;
+      min-width: 0;
     }
 
     .back-link {
@@ -232,6 +239,7 @@
       display: inline-flex;
       align-items: center;
       gap: 18px;
+      flex-wrap: wrap;
       background: transparent;
     }
 
@@ -272,6 +280,10 @@
 
     .attach-row {
       margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
     }
 
     .file-input-hidden {
@@ -296,7 +308,6 @@
     }
 
     .file-name-text {
-      margin-left: 8px;
       font-size: 12px;
       color: #64748b;
     }
@@ -318,6 +329,9 @@
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .btn-submit:hover {
@@ -336,6 +350,7 @@
       font-weight: 500;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
     }
 
     .btn-cancel:hover {
@@ -357,6 +372,70 @@
         border-right: none;
         border-bottom: 1px solid #e2e8f0;
         flex-direction: row;
+        overflow-x: auto;
+        padding: 10px 12px;
+      }
+    }
+
+    /* Мобильная адаптация под телефоны */
+    @media (max-width: 600px) {
+      .topbar {
+        padding: 10px 14px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+
+      .brand span:last-child {
+        font-size: 14px;
+      }
+
+      .topbar-right {
+        width: 100%;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 12px;
+      }
+
+      .main-content {
+        padding: 14px 12px 28px;
+      }
+
+      .page-title {
+        font-size: 19px;
+        margin-bottom: 14px;
+      }
+
+      .form-card {
+        padding: 16px 14px;
+        border-radius: 10px;
+      }
+
+      input[type="text"],
+      select {
+        height: 42px;
+        font-size: 14px;
+      }
+
+      textarea {
+        font-size: 14px;
+      }
+
+      .priority-group {
+        gap: 14px;
+      }
+
+      .form-actions {
+        flex-direction: column-reverse;
+        align-items: stretch;
+        gap: 8px;
+      }
+
+      .btn-submit,
+      .btn-cancel {
+        height: 42px;
+        font-size: 14px;
+        width: 100%;
       }
     }
   </style>
