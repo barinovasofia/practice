@@ -39,6 +39,7 @@
       font-weight: 700;
       color: #0f172a;
       text-decoration: none;
+      white-space: nowrap;
     }
 
     .brand-icon {
@@ -59,6 +60,7 @@
       align-items: center;
       gap: 10px;
       font-size: 13px;
+      flex-wrap: wrap;
     }
 
     .user-chip {
@@ -73,6 +75,7 @@
       border: 1px solid #e2e8f0;
       color: #475569;
       font-size: 12px;
+      white-space: nowrap;
     }
 
     .logout-btn {
@@ -84,6 +87,7 @@
       text-decoration: none;
       font-size: 12px;
       font-weight: 500;
+      white-space: nowrap;
     }
 
     .logout-btn:hover {
@@ -118,6 +122,7 @@
       text-decoration: none;
       font-size: 14px;
       font-weight: 500;
+      white-space: nowrap;
     }
 
     .nav-item:hover {
@@ -134,7 +139,7 @@
     .main-content {
       flex: 1;
       padding: 24px 28px;
-      max-width: 1280px;
+      min-width: 0;
     }
 
     .page-header {
@@ -162,6 +167,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      white-space: nowrap;
     }
 
     .btn-create:hover {
@@ -226,6 +232,7 @@
       color: #1e293b;
       font-size: 13px;
       outline: none;
+      min-width: 0;
     }
 
     .filter-input:focus,
@@ -243,6 +250,7 @@
       font-size: 13px;
       font-weight: 500;
       cursor: pointer;
+      white-space: nowrap;
     }
 
     .btn-search:hover {
@@ -262,6 +270,7 @@
       font-size: 13px;
       display: inline-flex;
       align-items: center;
+      white-space: nowrap;
     }
 
     .btn-reset:hover {
@@ -273,6 +282,7 @@
       border: 1px solid #e2e8f0;
       border-radius: 12px;
       overflow-x: auto;
+      width: 100%;
     }
 
     table {
@@ -283,19 +293,24 @@
 
     th {
       text-align: left;
-      padding: 12px 14px;
+      padding: 12px 12px;
       font-size: 12px;
       font-weight: 600;
       color: #64748b;
       background: #f8fafc;
       border-bottom: 1px solid #e2e8f0;
+      white-space: nowrap;
     }
 
     td {
-      padding: 13px 14px;
+      padding: 12px 12px;
       border-bottom: 1px solid #f1f5f9;
       color: #334155;
       vertical-align: middle;
+    }
+
+    td.nowrap-col {
+      white-space: nowrap;
     }
 
     tr:last-child td {
@@ -308,6 +323,7 @@
       border-radius: 999px;
       font-size: 11px;
       font-weight: 600;
+      white-space: nowrap;
     }
 
     .prio-high {
@@ -344,11 +360,11 @@
       display: flex;
       align-items: center;
       gap: 6px;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
     }
 
     .act-btn {
-      padding: 4px 9px;
+      padding: 5px 10px;
       border-radius: 6px;
       border: 1px solid #cbd5e1;
       background: #ffffff;
@@ -356,6 +372,8 @@
       font-size: 12px;
       text-decoration: none;
       cursor: pointer;
+      white-space: nowrap;
+      display: inline-block;
     }
 
     .act-btn:hover {
@@ -509,11 +527,11 @@
             {% if tickets %}
               {% for t in tickets %}
                 <tr>
-                  <td>#{{ t.id }}</td>
+                  <td class="nowrap-col">#{{ t.id }}</td>
                   <td>{{ t.title }}</td>
-                  <td>{{ t.category }}</td>
-                  <td>{{ t.department }}</td>
-                  <td>
+                  <td class="nowrap-col">{{ t.category }}</td>
+                  <td class="nowrap-col">{{ t.department }}</td>
+                  <td class="nowrap-col">
                     {% if t.priority in ('high', 'Высокий') %}
                       <span class="pill prio-high">Высокий</span>
                     {% elif t.priority in ('low', 'Низкий') %}
@@ -522,7 +540,7 @@
                       <span class="pill prio-medium">Средний</span>
                     {% endif %}
                   </td>
-                  <td>
+                  <td class="nowrap-col">
                     {% if t.status in ('in_progress', 'В работе') %}
                       <span class="pill stat-prog">В работе</span>
                     {% elif t.status in ('closed', 'done', 'resolved', 'Завершена', 'Закрыта') %}
@@ -531,8 +549,8 @@
                       <span class="pill stat-new">Новая</span>
                     {% endif %}
                   </td>
-                  <td>{{ t.author_name }}</td>
-                  <td>
+                  <td class="nowrap-col">{{ t.author_name }}</td>
+                  <td class="nowrap-col">
                     <div class="actions-cell">
                       <a href="/tickets/{{ t.id }}" class="act-btn">Просмотр</a>
 
