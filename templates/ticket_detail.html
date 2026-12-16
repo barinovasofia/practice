@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Заявка #{{ ticket.id }} — Helpdesk</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      background: #f5f7fb;
+      color: #1e293b;
+      padding: 28px;
+    }
+
+    .card {
+      max-width: 720px;
+      margin: 0 auto;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 26px;
+    }
+
+    .top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .title {
+      font-size: 20px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .back-link {
+      padding: 7px 13px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+      text-decoration: none;
+      font-size: 13px;
+    }
+
+    .meta {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      padding: 14px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      font-size: 13px;
+    }
+
+    .meta-label {
+      color: #64748b;
+      font-size: 12px;
+      margin-bottom: 3px;
+    }
+
+    .desc-box {
+      padding: 16px;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      background: #ffffff;
+      font-size: 14px;
+      line-height: 1.55;
+      color: #1e293b;
+      white-space: pre-wrap;
+    }
+
+    .attach-box {
+      margin-top: 14px;
+      font-size: 13px;
+      color: #475569;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="top-row">
+      <h1 class="title">Заявка #{{ ticket.id }}: {{ ticket.title }}</h1>
+      <a href="/" class="back-link">Назад к списку</a>
+    </div>
+
+    <div class="meta">
+      <div>
+        <div class="meta-label">Категория</div>
+        <div>{{ ticket.category }}</div>
+      </div>
+      <div>
+        <div class="meta-label">Отдел</div>
+        <div>{{ ticket.department }}</div>
+      </div>
+      <div>
+        <div class="meta-label">Приоритет</div>
+        <div>{{ ticket.priority }}</div>
+      </div>
+      <div>
+        <div class="meta-label">Статус и автор</div>
+        <div>{{ ticket.status }} · {{ ticket.author_name }}</div>
+      </div>
+    </div>
+
+    <div class="desc-box">{{ ticket.description }}</div>
+
+    {% if ticket.attachment %}
+      <div class="attach-box">
+        Вложение: <a href="/static/uploads/{{ ticket.attachment }}" target="_blank">{{ ticket.attachment }}</a>
+      </div>
+    {% endif %}
+  </div>
+</body>
+</html>

@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% if edit_ticket_id %}Редактирование заявки{% else %}Создание новой заявки{% endif %} — Helpdesk</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      min-height: 100vh;
+      background: #f8fafc;
+      color: #0f172a;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      height: 58px;
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 16px;
+      font-weight: 600;
+      color: #0f172a;
+      text-decoration: none;
+    }
+
+    .brand-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 2px solid #4f46e5;
+      color: #4f46e5;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+    }
+
+    .user-chip {
+      color: #334155;
+      font-weight: 500;
+    }
+
+    .dept-badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      color: #475569;
+      font-size: 12px;
+    }
+
+    .logout-btn {
+      padding: 5px 11px;
+      border-radius: 7px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #334155;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .logout-btn:hover {
+      background: #f1f5f9;
+    }
+
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: calc(100vh - 58px);
+    }
+
+    .sidebar {
+      width: 210px;
+      background: #ffffff;
+      border-right: 1px solid #e2e8f0;
+      padding: 18px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      color: #334155;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .nav-item:hover {
+      background: #f8fafc;
+    }
+
+    .nav-item.active {
+      background: #eef2ff;
+      color: #4f46e5;
+      font-weight: 600;
+    }
+
+    .main-content {
+      flex: 1;
+      padding: 24px 32px 36px;
+      max-width: 1120px;
+    }
+
+    .back-link {
+      display: inline-block;
+      font-size: 12px;
+      color: #64748b;
+      text-decoration: none;
+      margin-bottom: 10px;
+    }
+
+    .back-link:hover {
+      color: #0f172a;
+    }
+
+    .page-title {
+      font-size: 22px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 18px;
+    }
+
+    .form-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 22px 24px;
+    }
+
+    .error-box {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #dc2626;
+      padding: 10px 12px;
+      border-radius: 7px;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    .row-two {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+
+    .req {
+      color: #dc2626;
+    }
+
+    input[type="text"],
+    select,
+    textarea {
+      width: 100%;
+      border-radius: 7px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 13px;
+      outline: none;
+    }
+
+    input[type="text"]::placeholder,
+    textarea::placeholder {
+      color: #94a3b8;
+    }
+
+    input[type="text"]:focus,
+    select:focus,
+    textarea:focus {
+      border-color: #4f46e5;
+    }
+
+    input[type="text"],
+    select {
+      height: 36px;
+      padding: 0 11px;
+    }
+
+    textarea {
+      min-height: 112px;
+      padding: 10px 11px;
+      resize: vertical;
+    }
+
+    .priority-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 18px;
+      background: transparent;
+    }
+
+    .prio-option input {
+      display: none;
+    }
+
+    .prio-option label {
+      margin: 0;
+      padding: 4px 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: #334155;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .prio-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1.5px solid #94a3b8;
+      background: #ffffff;
+      display: inline-block;
+    }
+
+    .prio-option input:checked + label {
+      color: #0f172a;
+      font-weight: 600;
+    }
+
+    .prio-option input:checked + label .prio-dot {
+      background: #eab308;
+      border-color: #eab308;
+    }
+
+    .attach-row {
+      margin-bottom: 18px;
+    }
+
+    .file-input-hidden {
+      display: none;
+    }
+
+    .file-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 7px 13px;
+      border-radius: 7px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .file-pill-btn:hover {
+      background: #f8fafc;
+    }
+
+    .file-name-text {
+      margin-left: 8px;
+      font-size: 12px;
+      color: #64748b;
+    }
+
+    .form-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .btn-submit {
+      height: 36px;
+      padding: 0 16px;
+      border: none;
+      border-radius: 7px;
+      background: #4f46e5;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-submit:hover {
+      background: #4338ca;
+    }
+
+    .btn-cancel {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 7px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .btn-cancel:hover {
+      background: #f8fafc;
+    }
+
+    @media (max-width: 760px) {
+      .row-two {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .workspace {
+        flex-direction: column;
+      }
+      .sidebar {
+        width: 100%;
+        border-right: none;
+        border-bottom: 1px solid #e2e8f0;
+        flex-direction: row;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a href="/" class="brand">
+      <span class="brand-icon">H</span>
+      <span>Helpdesk · Система учёта заявок</span>
+    </a>
+    <div class="topbar-right">
+      <span class="user-chip">{{ full_name }} ({{ role_label }})</span>
+      <span class="dept-badge">{{ department_label }}</span>
+      <a href="/logout" class="logout-btn">Выйти</a>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <a href="/" class="nav-item">Главная</a>
+      <a href="/create" class="nav-item active">+ Создать заявку</a>
+    </aside>
+
+    <main class="main-content">
+      <a href="/" class="back-link">&lt; Назад к списку заявок</a>
+      <h1 class="page-title">
+        {% if edit_ticket_id %}Редактирование заявки{% else %}Создание новой заявки{% endif %}
+      </h1>
+
+      <section class="form-card">
+        {% if error %}
+          <div class="error-box">{{ error }}</div>
+        {% endif %}
+
+        <form
+          method="POST"
+          action="{% if edit_ticket_id %}/tickets/{{ edit_ticket_id }}/edit{% else %}/create{% endif %}"
+          enctype="multipart/form-data"
+        >
+          <div class="field">
+            <label for="title">Тема заявки <span class="req">*</span></label>
+            <input
+              type="text"
+              id="title"
+              name="title"
+              placeholder="Укажите краткую суть проблемы (например: Не работает сетевой принтер в каб. 204)"
+              value="{{ form_data.title or '' }}"
+              required
+            />
+          </div>
+
+          <div class="row-two">
+            <div class="field">
+              <label for="category">Категория</label>
+              <select id="category" name="category">
+                <option value="Оборудование" {% if form_data.category == 'Оборудование' %}selected{% endif %}>Оборудование</option>
+                <option value="Учётные записи" {% if form_data.category == 'Учётные записи' %}selected{% endif %}>Учётные записи</option>
+                <option value="Доступы и права" {% if form_data.category == 'Доступы и права' %}selected{% endif %}>Доступы и права</option>
+                <option value="Прочее" {% if form_data.category == 'Прочее' %}selected{% endif %}>Прочее</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="department">Отдел-исполнитель</label>
+              <select id="department" name="department">
+                <option value="Отдел оргтехники" {% if form_data.department == 'Отдел оргтехники' %}selected{% endif %}>Отдел оргтехники</option>
+                <option value="Поддержка корп. системы" {% if form_data.department == 'Поддержка корп. системы' %}selected{% endif %}>Поддержка корп. системы</option>
+                <option value="Бухгалтерия" {% if form_data.department == 'Бухгалтерия' %}selected{% endif %}>Бухгалтерия</option>
+                <option value="Продажи" {% if form_data.department == 'Продажи' %}selected{% endif %}>Продажи</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Приоритет</label>
+            <div class="priority-group">
+              <div class="prio-option">
+                <input
+                  type="radio"
+                  id="prio-low"
+                  name="priority"
+                  value="low"
+                  {% if form_data.priority in ('low', 'Низкий') %}checked{% endif %}
+                />
+                <label for="prio-low"><span class="prio-dot"></span>Низкий</label>
+              </div>
+
+              <div class="prio-option">
+                <input
+                  type="radio"
+                  id="prio-medium"
+                  name="priority"
+                  value="medium"
+                  {% if not form_data.priority or form_data.priority in ('medium', 'Средний') %}checked{% endif %}
+                />
+                <label for="prio-medium"><span class="prio-dot"></span>Средний</label>
+              </div>
+
+              <div class="prio-option">
+                <input
+                  type="radio"
+                  id="prio-high"
+                  name="priority"
+                  value="high"
+                  {% if form_data.priority in ('high', 'Высокий') %}checked{% endif %}
+                />
+                <label for="prio-high"><span class="prio-dot"></span>Высокий</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="description">Описание проблемы</label>
+            <textarea
+              id="description"
+              name="description"
+              placeholder="Подробно опишите неисправность или запрос. Укажите инвентарный номер устройства, если применимо, и точные симптомы проблемы..."
+            >{{ form_data.description or '' }}</textarea>
+          </div>
+
+          {% if not edit_ticket_id %}
+            <div class="attach-row">
+              <input
+                type="file"
+                id="attachment"
+                name="attachment"
+                class="file-input-hidden"
+                onchange="document.getElementById('file-name-label').textContent = this.files[0] ? this.files[0].name : ''"
+              />
+              <label for="attachment" class="file-pill-btn">
+                <span>Прикрепить скриншот или файл (до 5 МБ)</span>
+              </label>
+              <span id="file-name-label" class="file-name-text"></span>
+            </div>
+          {% endif %}
+
+          <div class="form-actions">
+            <button type="submit" class="btn-submit">
+              {% if edit_ticket_id %}Сохранить изменения{% else %}Создать заявку{% endif %}
+            </button>
+            <a href="/" class="btn-cancel">Отмена</a>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
