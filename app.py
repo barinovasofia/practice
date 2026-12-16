@@ -7,7 +7,6 @@ from flask import (
     redirect,
     url_for,
     session,
-    jsonify,
 )
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
@@ -46,34 +45,12 @@ def get_name_column(u_cols):
     return None
 
 
-def is_broken_text(text):
-    if not text:
-        return False
-    s = str(text)
-    for ch in s:
-        code = ord(ch)
-        if 0x2500 <= code <= 0x259F:
-            return True
-        if code < 32 and ch not in ("\n", "\r", "\t"):
-            return True
-    if any(tok in s for tok in ("h%", "d%", "\\x", "\\u", "\ufffd")):
-        return True
-    weird = sum(1 for ch in s if ch in ("%", "$", "\\", "^", "~", "`", "|", "¦"))
-    return weird >= 2
-
-
-def clean_text(text, fallback):
-    if not text or is_broken_text(text):
-        return fallback
-    return str(text).strip()
-
-
-def extract_db_fio(user_row):
+def get_user_fio_from_row(user_row):
     if not user_row:
         return ""
     for col in ("full_name", "name", "username"):
         val = user_row.get(col)
-        if val and str(val).strip():
+        if val is not None and str(val).strip() != "":
             return str(val).strip()
     return (user_row.get("email") or "").strip()
 
@@ -117,8 +94,7 @@ def current_user():
 
     uid = session["user_id"]
     role = session.get("role", "user")
-    default_dept = "Администратор" if role == "admin" else "Общий отдел"
-    dept_label = clean_text(session.get("department_label"), default_dept)
+    dept_label = "Администратор" if role == "admin" else (session.get("department_label") or "Общий отдел")
     full_name = (session.get("full_name") or "").strip()
 
     try:
@@ -133,9 +109,7 @@ def current_user():
             is_admin = role_raw in ("admin", "administrator", "администратор")
             role = "admin" if is_admin else "user"
 
-            db_fio = extract_db_fio(u)
-            if db_fio:
-                full_name = db_fio
+            full_name = get_user_fio_from_row(u)
 
             if is_admin:
                 dept_label = "Администратор"
@@ -147,10 +121,10 @@ def current_user():
                         (u["department_id"],),
                     )
                     d = cur.fetchone()
-                    if d:
-                        dept_label = clean_text(d["name"], dept_label)
+                    if d and d.get("name"):
+                        dept_label = str(d["name"]).strip()
                 elif "department" in u_cols and u.get("department"):
-                    dept_label = clean_text(u["department"], dept_label)
+                    dept_label = str(u["department"]).strip()
 
             session["full_name"] = full_name
             session["role"] = role
@@ -160,9 +134,6 @@ def current_user():
         conn.close()
     except Exception:
         pass
-
-    if role == "admin" and dept_label.lower() in ("администрация", "общий отдел"):
-        dept_label = "Администратор"
 
     return {
         "id": uid,
@@ -212,10 +183,10 @@ def login():
                     if u and "department_id" in cols and u.get("department_id"):
                         cur.execute("SELECT `name` FROM `departments` WHERE `id` = %s", (u["department_id"],))
                         d = cur.fetchone()
-                        if d:
-                            dept_name = clean_text(d["name"], dept_name)
+                        if d and d.get("name"):
+                            dept_name = str(d["name"]).strip()
                     elif u and "department" in cols and u.get("department"):
-                        dept_name = clean_text(u["department"], dept_name)
+                        dept_name = str(u["department"]).strip()
 
                 stored_pass = ""
                 if u:
@@ -240,7 +211,7 @@ def login():
                     session.clear()
                     session["user_id"] = u["id"]
                     session["email"] = u.get("email", email)
-                    session["full_name"] = extract_db_fio(u)
+                    session["full_name"] = get_user_fio_from_row(u)
                     session["role"] = "admin" if is_admin else "user"
                     session["department_label"] = dept_name
                     return redirect(url_for("index"))
@@ -410,12 +381,12 @@ def index():
             else:
                 counts["new"] += 1
 
-            cat_val = clean_text(r.get("category_name") or r.get("category"), "Прочее")
-            dept_val = clean_text(r.get("department_name") or r.get("department"), "Общий отдел")
+            cat_val = str(r.get("category_name") or r.get("category") or "Прочее").strip()
+            dept_val = str(r.get("department_name") or r.get("department") or "Общий отдел").strip()
             prio_val = r.get("priority") or "medium"
             owner_val = r.get(author_fk) if author_fk else None
-            title_val = clean_text(r.get("title"), f"Заявка #{r['id']}")
-            author_val = (r.get("author_raw_name") or r.get("author_email") or "").strip()
+            title_val = str(r.get("title") or f"Заявка #{r['id']}").strip()
+            author_val = str(r.get("author_raw_name") or r.get("author_email") or "").strip()
 
             if search_q and search_q.lower() not in title_val.lower():
                 continue
@@ -592,14 +563,14 @@ def view_ticket(ticket_id):
             return redirect(url_for("index"))
 
         owner_id = t.get(author_fk) if author_fk else None
-        author_val = (t.get("author_raw_name") or t.get("author_email") or "").strip()
+        author_val = str(t.get("author_raw_name") or t.get("author_email") or "").strip()
 
         ticket_data = {
             "id": t["id"],
-            "title": clean_text(t.get("title"), f"Заявка #{t['id']}"),
-            "description": clean_text(t.get("description"), "Описание заявки."),
-            "category": clean_text(t.get("category_name") or t.get("category"), "Прочее"),
-            "department": clean_text(t.get("department_name") or t.get("department"), "Общий отдел"),
+            "title": str(t.get("title") or f"Заявка #{t['id']}").strip(),
+            "description": str(t.get("description") or "").strip(),
+            "category": str(t.get("category_name") or t.get("category") or "Прочее").strip(),
+            "department": str(t.get("department_name") or t.get("department") or "Общий отдел").strip(),
             "priority": t.get("priority") or "medium",
             "status": t.get("status") or "new",
             "author_name": author_val,
@@ -648,11 +619,11 @@ def edit_ticket(ticket_id):
             return redirect(url_for("index"))
 
         form_data = {
-            "title": clean_text(t.get("title"), f"Заявка #{t['id']}"),
-            "category": clean_text(t.get("category_name") or t.get("category"), "Оборудование"),
-            "department": clean_text(t.get("department_name") or t.get("department"), "Отдел оргтехники"),
+            "title": str(t.get("title") or "").strip(),
+            "category": str(t.get("category_name") or t.get("category") or "Оборудование").strip(),
+            "department": str(t.get("department_name") or t.get("department") or "Отдел оргтехники").strip(),
             "priority": t.get("priority") or "medium",
-            "description": clean_text(t.get("description"), ""),
+            "description": str(t.get("description") or "").strip(),
         }
 
         if request.method == "POST":
