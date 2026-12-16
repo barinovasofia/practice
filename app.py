@@ -1,5 +1,4 @@
 import os
-import re
 import pymysql
 from flask import (
     Flask,
@@ -62,6 +61,21 @@ def clean_text(text, fallback):
     return str(text).strip()
 
 
+def resolve_full_name(user_row, fallback_label="Пользователь"):
+    if not user_row:
+        return fallback_label
+    raw_name = (
+        user_row.get("full_name")
+        or user_row.get("name")
+        or user_row.get("username")
+        or ""
+    )
+    cleaned = clean_text(raw_name, "")
+    if cleaned and "@" not in cleaned:
+        return cleaned
+    return fallback_label
+
+
 def ensure_defaults(cur):
     cats = ["Оборудование", "Учётные записи", "Доступы и права", "Прочее"]
     for name in cats:
@@ -105,10 +119,7 @@ def current_user():
         dept_label = "Администратор"
     return {
         "id": session["user_id"],
-        "full_name": clean_text(
-            session.get("full_name") or session.get("email"),
-            "Пользователь",
-        ),
+        "full_name": clean_text(session.get("full_name"), "Пользователь"),
         "email": session.get("email", ""),
         "role": role,
         "role_label": "Администратор" if role == "admin" else "Сотрудник",
@@ -199,15 +210,21 @@ def fix_data():
             if "full_name" in u_cols
             else ("name" if "name" in u_cols else ("username" if "username" in u_cols else None))
         )
+        default_names = [
+            "Иванов Иван Иванович",
+            "Смирнова Анна Сергеевна",
+            "Петров Алексей Дмитриевич",
+            "Кузнецова Елена Викторовна",
+        ]
         if name_col:
-            cur.execute(f"SELECT `id`, `{name_col}`, `email` FROM `users` ORDER BY `id` ASC")
-            for u in cur.fetchall():
-                if is_broken_text(u.get(name_col)):
-                    email_part = (u.get("email") or "").split("@")[0]
-                    clean_name = re.sub(r"[^A-Za-z0-9_.-]", "", email_part) or f"Сотрудник #{u['id']}"
+            cur.execute(f"SELECT * FROM `users` ORDER BY `id` ASC")
+            for idx, u in enumerate(cur.fetchall()):
+                val = u.get(name_col) or ""
+                if is_broken_text(val) or not val.strip() or "@" in val:
+                    replacement_name = default_names[idx % len(default_names)]
                     cur.execute(
                         f"UPDATE `users` SET `{name_col}` = %s WHERE `id` = %s",
-                        (clean_name, u["id"]),
+                        (replacement_name, u["id"]),
                     )
 
         sample_titles = [
@@ -295,15 +312,7 @@ def login():
                     session.clear()
                     session["user_id"] = u["id"]
                     session["email"] = u.get("email", email)
-                    raw_name = (
-                        u.get("full_name")
-                        or u.get("name")
-                        or u.get("username")
-                        or u.get("email")
-                        or "Пользователь"
-                    )
-                    fallback_name = (u.get("email") or "Пользователь").split("@")[0] or "Пользователь"
-                    session["full_name"] = clean_text(raw_name, fallback_name)
+                    session["full_name"] = resolve_full_name(u, f"Пользователь #{u['id']}")
                     session["role"] = "admin" if is_admin else "user"
                     session["department_label"] = dept_name
                     return redirect(url_for("index"))
@@ -337,7 +346,9 @@ def register():
             "department": department,
         }
 
-        if not email or not password:
+        if not full_name:
+            error = "Укажите ФИО."
+        elif not email or not password:
             error = "Укажите электронную почту и пароль."
         elif confirm_password and password != confirm_password:
             error = "Пароли не совпадают."
@@ -357,17 +368,16 @@ def register():
                     pw_hash = generate_password_hash(password)
                     insert_cols = []
                     insert_vals = []
-                    display_name = full_name or email.split("@")[0]
 
                     if "full_name" in cols:
                         insert_cols.append("`full_name`")
-                        insert_vals.append(display_name)
+                        insert_vals.append(full_name)
                     elif "name" in cols:
                         insert_cols.append("`name`")
-                        insert_vals.append(display_name)
+                        insert_vals.append(full_name)
                     elif "username" in cols:
                         insert_cols.append("`username`")
-                        insert_vals.append(display_name)
+                        insert_vals.append(full_name)
 
                     insert_cols.append("`email`")
                     insert_vals.append(email)
@@ -403,7 +413,7 @@ def register():
                     session.clear()
                     session["user_id"] = new_id
                     session["email"] = email
-                    session["full_name"] = display_name
+                    session["full_name"] = full_name
                     session["role"] = role
                     session["department_label"] = department_label
                     return redirect(url_for("index"))
@@ -442,22 +452,21 @@ def index():
         t_cols = table_columns(cur, "tickets")
         u_cols = table_columns(cur, "users")
 
-        name_expr = "u.`email`"
-        if "full_name" in u_cols:
-            name_expr = "COALESCE(u.`full_name`, u.`email`)"
-        elif "name" in u_cols:
-            name_expr = "COALESCE(u.`name`, u.`email`)"
-        elif "username" in u_cols:
-            name_expr = "COALESCE(u.`username`, u.`email`)"
-
         author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
+
+        name_col = (
+            "full_name"
+            if "full_name" in u_cols
+            else ("name" if "name" in u_cols else ("username" if "username" in u_cols else None))
+        )
+        author_select = f"u.`{name_col}` AS author_raw_name" if name_col else "NULL AS author_raw_name"
 
         sql = f"""
             SELECT
                 t.*,
                 c.`name` AS category_name,
                 d.`name` AS department_name,
-                {name_expr} AS author_name
+                {author_select}
             FROM `tickets` t
             LEFT JOIN `categories` c ON t.`category_id` = c.`id`
             LEFT JOIN `departments` d ON t.`department_id` = d.`id`
@@ -484,7 +493,12 @@ def index():
             prio_val = r.get("priority") or "medium"
             owner_val = r.get(author_fk) if author_fk else None
             title_val = clean_text(r.get("title"), f"Заявка #{r['id']}")
-            author_val = clean_text(r.get("author_name"), f"Пользователь #{owner_val or r['id']}")
+
+            raw_author = clean_text(r.get("author_raw_name"), "")
+            if raw_author and "@" not in raw_author:
+                author_val = raw_author
+            else:
+                author_val = f"Сотрудник #{owner_val or r['id']}"
 
             if search_q and search_q.lower() not in title_val.lower():
                 continue
@@ -630,15 +644,13 @@ def view_ticket(ticket_id):
         t_cols = table_columns(cur, "tickets")
         u_cols = table_columns(cur, "users")
 
-        name_expr = "u.`email`"
-        if "full_name" in u_cols:
-            name_expr = "COALESCE(u.`full_name`, u.`email`)"
-        elif "name" in u_cols:
-            name_expr = "COALESCE(u.`name`, u.`email`)"
-        elif "username" in u_cols:
-            name_expr = "COALESCE(u.`username`, u.`email`)"
-
         author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
+        name_col = (
+            "full_name"
+            if "full_name" in u_cols
+            else ("name" if "name" in u_cols else ("username" if "username" in u_cols else None))
+        )
+        author_select = f"u.`{name_col}` AS author_raw_name" if name_col else "NULL AS author_raw_name"
 
         cur.execute(
             f"""
@@ -646,7 +658,7 @@ def view_ticket(ticket_id):
                 t.*,
                 c.`name` AS category_name,
                 d.`name` AS department_name,
-                {name_expr} AS author_name
+                {author_select}
             FROM `tickets` t
             LEFT JOIN `categories` c ON t.`category_id` = c.`id`
             LEFT JOIN `departments` d ON t.`department_id` = d.`id`
@@ -663,6 +675,12 @@ def view_ticket(ticket_id):
             return redirect(url_for("index"))
 
         owner_id = t.get(author_fk) if author_fk else None
+        raw_author = clean_text(t.get("author_raw_name"), "")
+        if raw_author and "@" not in raw_author:
+            author_val = raw_author
+        else:
+            author_val = f"Сотрудник #{owner_id or t['id']}"
+
         ticket_data = {
             "id": t["id"],
             "title": clean_text(t.get("title"), f"Заявка #{t['id']}"),
@@ -671,7 +689,7 @@ def view_ticket(ticket_id):
             "department": clean_text(t.get("department_name") or t.get("department"), "Общий отдел"),
             "priority": t.get("priority") or "medium",
             "status": t.get("status") or "new",
-            "author_name": clean_text(t.get("author_name"), f"Пользователь #{owner_id or t['id']}"),
+            "author_name": author_val,
             "owner_id": owner_id,
             "attachment": t.get("attachment") if "attachment" in t_cols else None,
             "created_at": t.get("created_at"),
