@@ -26,7 +26,7 @@ CATEGORY_FALLBACK_IDS = {
 def get_db_connection():
     return pymysql.connect(
         host=app.config["DB_HOST"],
-        port=app.config["DB_PORT"],
+        port=int(app.config["DB_PORT"]),
         user=app.config["DB_USER"],
         password=app.config["DB_PASSWORD"],
         database=app.config["DB_NAME"],
@@ -37,19 +37,29 @@ def get_db_connection():
 
 def get_table_columns(cursor, table_name):
     try:
-        cursor.execute(f"SHOW COLUMNS FROM {table_name}")
+        cursor.execute(f"SHOW COLUMNS FROM `{table_name}`")
         return {row["Field"] for row in cursor.fetchall()}
     except pymysql.MySQLError:
         return set()
 
 
+def get_name_column(cols):
+    for candidate in ("full_name", "name", "username"):
+        if candidate in cols:
+            return candidate
+    return None
+
+
+def get_dept_name_column(cols):
+    for candidate in ("name", "title", "department_name"):
+        if candidate in cols:
+            return candidate
+    return None
+
+
 def resolve_department_id(cursor, department_name, allow_none=False):
     dept_cols = get_table_columns(cursor, "departments")
-    name_col = None
-    for candidate in ("name", "title", "department_name"):
-        if candidate in dept_cols:
-            name_col = candidate
-            break
+    name_col = get_dept_name_column(dept_cols)
 
     if department_name and name_col:
         try:
@@ -106,8 +116,7 @@ def resolve_category_id(cursor, category_name):
 
 
 def get_tickets_author_column(cursor):
-    cursor.execute("SHOW COLUMNS FROM tickets")
-    columns = {row["Field"] for row in cursor.fetchall()}
+    columns = get_table_columns(cursor, "tickets")
     for col in CANDIDATE_AUTHOR_COLUMNS:
         if col in columns:
             return col
@@ -115,81 +124,83 @@ def get_tickets_author_column(cursor):
 
 
 def get_tickets_columns(cursor):
-    cursor.execute("SHOW COLUMNS FROM tickets")
-    return {row["Field"] for row in cursor.fetchall()}
+    return get_table_columns(cursor, "tickets")
+
+
+def sync_user_session_from_db():
+    user_id = session.get("user_id")
+    if user_id is None:
+        return
+
+    conn = None
+    try:
+        conn = get_db_connection()
+        with conn.cursor() as cursor:
+            users_cols = get_table_columns(cursor, "users")
+            name_col = get_name_column(users_cols)
+
+            select_cols = ["id"]
+            if name_col:
+                select_cols.append(f"`{name_col}` AS db_full_name")
+            if "role" in users_cols:
+                select_cols.append("`role`")
+            if "department_id" in users_cols:
+                select_cols.append("`department_id`")
+            elif "department" in users_cols:
+                select_cols.append("`department` AS db_department")
+
+            cursor.execute(
+                f"SELECT {', '.join(select_cols)} FROM `users` WHERE `id` = %s LIMIT 1",
+                (user_id,),
+            )
+            u = cursor.fetchone()
+            if not u:
+                return
+
+            if u.get("db_full_name") is not None and str(u.get("db_full_name")).strip() != "":
+                session["full_name"] = str(u["db_full_name"]).strip()
+
+            if u.get("role"):
+                session["role"] = str(u["role"]).strip()
+
+            if "department_id" in users_cols:
+                dept_id = u.get("department_id")
+                session["department_id"] = dept_id
+                if dept_id is not None:
+                    dept_cols = get_table_columns(cursor, "departments")
+                    dept_name_col = get_dept_name_column(dept_cols)
+                    if dept_name_col:
+                        cursor.execute(
+                            f"SELECT `{dept_name_col}` AS dname FROM `departments` WHERE `id` = %s LIMIT 1",
+                            (dept_id,),
+                        )
+                        drow = cursor.fetchone()
+                        if drow and drow.get("dname"):
+                            session["department_name"] = str(drow["dname"]).strip()
+            elif "db_department" in u and u.get("db_department"):
+                session["department_name"] = str(u["db_department"]).strip()
+    except pymysql.MySQLError:
+        pass
+    finally:
+        if conn:
+            conn.close()
 
 
 def get_current_user_info():
-    user_id = session.get("user_id")
-    full_name = (session.get("full_name") or "").strip()
+    sync_user_session_from_db()
+    full_name = (session.get("full_name") or "").strip() or "Пользователь"
     role = session.get("role") or "user"
-    department_id = session.get("department_id")
-    department_name = session.get("department_name")
-
-    if user_id is not None:
-        conn = None
-        try:
-            conn = get_db_connection()
-            with conn.cursor() as cursor:
-                users_cols = get_table_columns(cursor, "users")
-                name_col = next(
-                    (c for c in ("full_name", "name", "username") if c in users_cols),
-                    None,
-                )
-                select_fields = ["id"]
-                if name_col:
-                    select_fields.append(f"{name_col} AS db_full_name")
-                if "role" in users_cols:
-                    select_fields.append("role")
-                if "department_id" in users_cols:
-                    select_fields.append("department_id")
-
-                cursor.execute(
-                    f"SELECT {', '.join(select_fields)} FROM users WHERE id = %s LIMIT 1",
-                    (user_id,),
-                )
-                db_user = cursor.fetchone()
-                if db_user:
-                    db_fio = (db_user.get("db_full_name") or "").strip()
-                    if db_fio:
-                        full_name = db_fio
-                        session["full_name"] = full_name
-                    if db_user.get("role"):
-                        role = db_user["role"]
-                        session["role"] = role
-                    if "department_id" in db_user:
-                        department_id = db_user.get("department_id")
-                        session["department_id"] = department_id
-                        if department_id is not None:
-                            dept_cols = get_table_columns(cursor, "departments")
-                            dept_name_col = next(
-                                (c for c in ("name", "title", "department_name") if c in dept_cols),
-                                None,
-                            )
-                            if dept_name_col:
-                                cursor.execute(
-                                    f"SELECT {dept_name_col} AS dept_name FROM departments WHERE id = %s LIMIT 1",
-                                    (department_id,),
-                                )
-                                dep_row = cursor.fetchone()
-                                if dep_row and dep_row.get("dept_name"):
-                                    department_name = dep_row["dept_name"]
-                                    session["department_name"] = department_name
-        except pymysql.MySQLError:
-            pass
-        finally:
-            if conn:
-                conn.close()
+    user_id = session.get("user_id")
 
     if role == "admin":
         department_label = "Администратор"
         role_label = "Администратор"
     else:
-        department_label = department_name or "Отдел оргтехники"
+        department_label = (session.get("department_name") or "").strip() or "Отдел оргтехники"
         role_label = "Сотрудник"
 
     return {
-        "full_name": full_name or "Пользователь",
+        "full_name": full_name,
         "role": role,
         "user_id": user_id,
         "role_label": role_label,
@@ -198,6 +209,7 @@ def get_current_user_info():
 
 
 def build_department_scope_condition(cursor, cols, author_col):
+    sync_user_session_from_db()
     dept_id = session.get("department_id")
     dept_name = session.get("department_name")
     user_id = session.get("user_id")
@@ -222,7 +234,7 @@ def build_department_scope_condition(cursor, cols, author_col):
         conditions.append("u.department = %s")
         params.append(dept_name)
 
-    if not conditions and author_col and user_id is not None:
+    if author_col and user_id is not None:
         conditions.append(f"t.{author_col} = %s")
         params.append(user_id)
 
@@ -238,7 +250,7 @@ def can_edit_or_delete_ticket(cursor, ticket_id):
     author_col = get_tickets_author_column(cursor)
     if not author_col:
         return False
-    cursor.execute(f"SELECT {author_col} AS owner_id FROM tickets WHERE id = %s", (ticket_id,))
+    cursor.execute(f"SELECT `{author_col}` AS owner_id FROM `tickets` WHERE `id` = %s", (ticket_id,))
     row = cursor.fetchone()
     if not row:
         return False
@@ -284,7 +296,7 @@ def register():
         conn = get_db_connection()
         try:
             with conn.cursor() as cursor:
-                cursor.execute("SELECT id FROM users WHERE email = %s", (email,))
+                cursor.execute("SELECT id FROM users WHERE LOWER(email) = %s LIMIT 1", (email,))
                 if cursor.fetchone():
                     return render_template("register.html", error="Пользователь с таким email уже существует")
 
@@ -293,9 +305,12 @@ def register():
                 else:
                     department_id = int(resolve_department_id(cursor, department_name, allow_none=False) or 1)
 
+                users_cols = get_table_columns(cursor, "users")
+                name_col = get_name_column(users_cols) or "full_name"
+
                 cursor.execute(
-                    """
-                    INSERT INTO users (full_name, email, password_hash, role, department_id)
+                    f"""
+                    INSERT INTO `users` (`{name_col}`, `email`, `password_hash`, `role`, `department_id`)
                     VALUES (%s, %s, %s, %s, %s)
                     """,
                     (full_name, email, password_hash, role, department_id),
@@ -321,30 +336,26 @@ def login():
         try:
             with conn.cursor() as cursor:
                 users_cols = get_table_columns(cursor, "users")
-                name_col = next(
-                    (c for c in ("full_name", "name", "username") if c in users_cols),
-                    "full_name",
-                )
+                name_col = get_name_column(users_cols) or "full_name"
+
                 cursor.execute(
                     f"""
-                    SELECT id, {name_col} AS full_name, email, password_hash, role, department_id
-                    FROM users
-                    WHERE email = %s
+                    SELECT `id`, `{name_col}` AS full_name, `email`, `password_hash`, `role`, `department_id`
+                    FROM `users`
+                    WHERE LOWER(`email`) = %s
+                    LIMIT 1
                     """,
                     (email,),
                 )
                 user = cursor.fetchone()
 
                 department_name = None
-                if user and user.get("department_id"):
+                if user and user.get("department_id") is not None:
                     try:
                         dept_cols = get_table_columns(cursor, "departments")
-                        dept_name_col = next(
-                            (c for c in ("name", "title", "department_name") if c in dept_cols),
-                            "name",
-                        )
+                        dept_name_col = get_dept_name_column(dept_cols) or "name"
                         cursor.execute(
-                            f"SELECT {dept_name_col} AS name FROM departments WHERE id = %s LIMIT 1",
+                            f"SELECT `{dept_name_col}` AS name FROM `departments` WHERE `id` = %s LIMIT 1",
                             (user["department_id"],),
                         )
                         dep_row = cursor.fetchone()
@@ -394,10 +405,7 @@ def index():
             cols = get_tickets_columns(cursor)
             author_col = get_tickets_author_column(cursor)
             users_cols = get_table_columns(cursor, "users")
-            user_name_col = next(
-                (c for c in ("full_name", "name", "username") if c in users_cols),
-                None,
-            )
+            user_name_col = get_name_column(users_cols)
 
             joins = []
             if author_col:
@@ -414,9 +422,10 @@ def index():
                 cat_expr = "COALESCE(t.category, 'Оборудование')" if "category" in cols else "'Оборудование'"
 
             dept_cols = get_table_columns(cursor, "departments")
-            if "department_id" in cols and "department" not in cols and "name" in dept_cols:
+            dept_name_col = get_dept_name_column(dept_cols)
+            if "department_id" in cols and "department" not in cols and dept_name_col:
                 joins.append("LEFT JOIN departments d ON t.department_id = d.id")
-                dept_expr = "COALESCE(d.name, 'Отдел оргтехники')"
+                dept_expr = f"COALESCE(d.{dept_name_col}, 'Отдел оргтехники')"
             elif "department" in cols:
                 dept_expr = "COALESCE(t.department, 'Отдел оргтехники')"
             else:
@@ -565,10 +574,7 @@ def view_ticket(ticket_id):
             cols = get_tickets_columns(cursor)
             author_col = get_tickets_author_column(cursor)
             users_cols = get_table_columns(cursor, "users")
-            user_name_col = next(
-                (c for c in ("full_name", "name", "username") if c in users_cols),
-                None,
-            )
+            user_name_col = get_name_column(users_cols)
 
             if session.get("role") != "admin":
                 dept_cond, dept_params = build_department_scope_condition(cursor, cols, author_col)
@@ -595,9 +601,10 @@ def view_ticket(ticket_id):
                 cat_expr = "COALESCE(t.category, 'Оборудование')" if "category" in cols else "'Оборудование'"
 
             dept_cols = get_table_columns(cursor, "departments")
-            if "department_id" in cols and "department" not in cols and "name" in dept_cols:
+            dept_name_col = get_dept_name_column(dept_cols)
+            if "department_id" in cols and "department" not in cols and dept_name_col:
                 joins.append("LEFT JOIN departments d ON t.department_id = d.id")
-                dept_expr = "COALESCE(d.name, 'Отдел оргтехники')"
+                dept_expr = f"COALESCE(d.{dept_name_col}, 'Отдел оргтехники')"
             elif "department" in cols:
                 dept_expr = "COALESCE(t.department, 'Отдел оргтехники')"
             else:
