@@ -21,10 +21,10 @@
     }
 
     .topbar {
-      height: 58px;
+      min-height: 58px;
       background: #ffffff;
       border-bottom: 1px solid #e2e8f0;
-      padding: 0 24px;
+      padding: 10px 24px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -39,7 +39,6 @@
       font-weight: 700;
       color: #0f172a;
       text-decoration: none;
-      white-space: nowrap;
     }
 
     .brand-icon {
@@ -53,6 +52,7 @@
       justify-content: center;
       font-size: 13px;
       font-weight: 700;
+      flex-shrink: 0;
     }
 
     .topbar-right {
@@ -61,6 +61,7 @@
       gap: 10px;
       font-size: 13px;
       flex-wrap: wrap;
+      justify-content: flex-end;
     }
 
     .user-chip {
@@ -166,6 +167,7 @@
       font-weight: 600;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
       white-space: nowrap;
     }
@@ -233,6 +235,7 @@
       font-size: 13px;
       outline: none;
       min-width: 0;
+      width: 100%;
     }
 
     .filter-input:focus,
@@ -270,6 +273,7 @@
       font-size: 13px;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       white-space: nowrap;
     }
 
@@ -378,7 +382,9 @@
       text-decoration: none;
       cursor: pointer;
       white-space: nowrap;
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
     }
 
     .act-btn:hover {
@@ -418,10 +424,200 @@
         border-right: none;
         border-bottom: 1px solid #e2e8f0;
         flex-direction: row;
+        overflow-x: auto;
+        padding: 10px 12px;
       }
-      .stats-grid,
+    }
+
+    /* Мобильная адаптация под телефоны */
+    @media (max-width: 600px) {
+      .topbar {
+        padding: 10px 14px;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+      }
+
+      .brand span:last-child {
+        font-size: 14px;
+      }
+
+      .topbar-right {
+        width: 100%;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 12px;
+      }
+
+      .main-content {
+        padding: 14px 12px 28px;
+      }
+
+      .page-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      .page-title {
+        font-size: 19px;
+      }
+
+      .btn-create {
+        min-height: 42px;
+        font-size: 14px;
+      }
+
+      .stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      .stat-card {
+        padding: 12px 14px;
+        border-radius: 10px;
+      }
+
+      .stat-num {
+        font-size: 22px;
+        margin-bottom: 2px;
+      }
+
+      .filter-card {
+        padding: 12px;
+        margin-bottom: 14px;
+      }
+
       .filter-form {
         grid-template-columns: 1fr;
+        gap: 8px;
+      }
+
+      .filter-input,
+      .filter-select,
+      .btn-search,
+      .btn-reset {
+        height: 40px;
+        font-size: 14px;
+      }
+
+      .table-card {
+        background: transparent;
+        border: none;
+        border-radius: 0;
+        overflow: visible;
+      }
+
+      table,
+      thead,
+      tbody,
+      th,
+      td,
+      tr {
+        display: block;
+        width: 100%;
+      }
+
+      thead {
+        display: none;
+      }
+
+      tr {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+      }
+
+      tr:last-child {
+        margin-bottom: 0;
+      }
+
+      td,
+      td.nowrap-col,
+      td.actions-col {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 7px 0;
+        border-bottom: 1px solid #f1f5f9;
+        white-space: normal;
+        min-width: 0;
+        text-align: right;
+      }
+
+      td::before {
+        content: attr(data-label);
+        font-size: 12px;
+        font-weight: 600;
+        color: #64748b;
+        text-align: left;
+        flex-shrink: 0;
+      }
+
+      td.title-col {
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left;
+        font-size: 15px;
+        font-weight: 600;
+        color: #0f172a;
+        padding-top: 2px;
+        padding-bottom: 10px;
+      }
+
+      td.title-col::before {
+        margin-bottom: 3px;
+      }
+
+      td.actions-col {
+        border-bottom: none;
+        padding-top: 10px;
+        padding-bottom: 2px;
+        justify-content: stretch;
+      }
+
+      td.actions-col::before {
+        display: none;
+      }
+
+      .actions-cell {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        width: 100%;
+      }
+
+      .actions-cell > form {
+        flex: 1 1 auto;
+        display: flex;
+      }
+
+      .actions-cell > form .act-btn {
+        width: 100%;
+      }
+
+      .act-btn {
+        flex: 1 1 auto;
+        min-height: 36px;
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+
+      td.empty-row {
+        display: block;
+        text-align: center;
+        padding: 22px 12px;
+        border-bottom: none;
+      }
+
+      td.empty-row::before {
+        display: none;
       }
     }
   </style>
@@ -532,11 +728,11 @@
             {% if tickets %}
               {% for t in tickets %}
                 <tr>
-                  <td class="nowrap-col">#{{ t.id }}</td>
-                  <td>{{ t.title }}</td>
-                  <td class="nowrap-col">{{ t.category }}</td>
-                  <td class="nowrap-col">{{ t.department }}</td>
-                  <td class="nowrap-col">
+                  <td class="nowrap-col" data-label="ID">#{{ t.id }}</td>
+                  <td class="title-col" data-label="Тема заявки">{{ t.title }}</td>
+                  <td class="nowrap-col" data-label="Категория">{{ t.category }}</td>
+                  <td class="nowrap-col" data-label="Отдел">{{ t.department }}</td>
+                  <td class="nowrap-col" data-label="Приоритет">
                     {% if t.priority in ('high', 'Высокий') %}
                       <span class="pill prio-high">Высокий</span>
                     {% elif t.priority in ('low', 'Низкий') %}
@@ -545,7 +741,7 @@
                       <span class="pill prio-medium">Средний</span>
                     {% endif %}
                   </td>
-                  <td class="nowrap-col">
+                  <td class="nowrap-col" data-label="Статус">
                     {% if t.status in ('in_progress', 'В работе') %}
                       <span class="pill stat-prog">В работе</span>
                     {% elif t.status in ('closed', 'done', 'resolved', 'Завершена', 'Закрыта') %}
@@ -554,8 +750,8 @@
                       <span class="pill stat-new">Новая</span>
                     {% endif %}
                   </td>
-                  <td class="nowrap-col">{{ t.author_name }}</td>
-                  <td class="actions-col">
+                  <td class="nowrap-col" data-label="Автор">{{ t.author_name }}</td>
+                  <td class="actions-col" data-label="Действия">
                     <div class="actions-cell">
                       <a href="/tickets/{{ t.id }}" class="act-btn">Просмотр</a>
 
@@ -564,7 +760,7 @@
                       {% endif %}
 
                       {% if role == 'admin' and t.status not in ('closed', 'done', 'resolved', 'Завершена', 'Закрыта') %}
-                        <form method="POST" action="/tickets/{{ t.id }}/status" style="display:inline;">
+                        <form method="POST" action="/tickets/{{ t.id }}/status">
                           {% if t.status in ('new', 'open', 'Новая', 'Открыта') %}
                             <input type="hidden" name="status" value="in_progress" />
                             <button type="submit" class="act-btn">В работу</button>
@@ -576,7 +772,7 @@
                       {% endif %}
 
                       {% if role == 'user' and t.owner_id is not none and t.owner_id == user_id %}
-                        <form method="POST" action="/tickets/{{ t.id }}/delete" style="display:inline;">
+                        <form method="POST" action="/tickets/{{ t.id }}/delete">
                           <button type="submit" class="act-btn act-del">Удалить</button>
                         </form>
                       {% endif %}
