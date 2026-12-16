@@ -1,16 +1,28 @@
 import os
 import pymysql
-from flask import Flask, jsonify
+from flask import (
+    Flask,
+    render_template,
+    request,
+    redirect,
+    url_for,
+    session,
+)
+from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
 from config import Config
 
 app = Flask(__name__)
 app.config.from_object(Config)
 
+UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads")
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+
 
 def get_db_connection():
     return pymysql.connect(
         host=app.config["DB_HOST"],
-        port=app.config["DB_PORT"],
+        port=int(app.config["DB_PORT"]),
         user=app.config["DB_USER"],
         password=app.config["DB_PASSWORD"],
         database=app.config["DB_NAME"],
@@ -21,67 +33,654 @@ def get_db_connection():
     )
 
 
-def read_sql_file(path):
-    raw = open(path, "rb").read()
-    for enc in ("utf-16", "utf-8-sig", "utf-8", "cp1251"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("latin1")
+def table_columns(cur, table_name):
+    cur.execute(f"SHOW COLUMNS FROM `{table_name}`")
+    return {row["Field"] for row in cur.fetchall()}
 
 
-@app.route("/ping-db")
-def ping_db():
-    try:
-        conn = get_db_connection()
-        cur = conn.cursor()
-        cur.execute("SELECT 1 AS ok")
-        row = cur.fetchone()
-        cur.close()
-        conn.close()
-        return jsonify({"status": "connected", "result": row})
-    except Exception as e:
-        return jsonify({"status": "error", "error": repr(e)}), 500
+def ensure_defaults(cur):
+    cats = ["Оборудование", "Учётные записи", "Доступы и права", "Прочее"]
+    for name in cats:
+        cur.execute("INSERT IGNORE INTO `categories` (`name`) VALUES (%s)", (name,))
+
+    depts = [
+        "Отдел оргтехники",
+        "Поддержка корп. системы",
+        "Бухгалтерия",
+        "Продажи",
+    ]
+    for name in depts:
+        cur.execute("INSERT IGNORE INTO `departments` (`name`) VALUES (%s)", (name,))
 
 
-@app.route("/init-db")
-def init_db():
-    try:
-        conn = get_db_connection()
-        cur = conn.cursor()
-        sql = read_sql_file("helpdesk_dump.sql")
+def get_or_create_category_id(cur, name):
+    cur.execute("SELECT `id` FROM `categories` WHERE `name` = %s", (name,))
+    row = cur.fetchone()
+    if row:
+        return row["id"]
+    cur.execute("INSERT INTO `categories` (`name`) VALUES (%s)", (name,))
+    return cur.lastrowid
 
-        errors = []
-        for stmt in sql.split(";"):
-            s = stmt.strip()
-            if not s:
-                continue
+
+def get_or_create_department_id(cur, name):
+    cur.execute("SELECT `id` FROM `departments` WHERE `name` = %s", (name,))
+    row = cur.fetchone()
+    if row:
+        return row["id"]
+    cur.execute("INSERT INTO `departments` (`name`) VALUES (%s)", (name,))
+    return cur.lastrowid
+
+
+def current_user():
+    if "user_id" not in session:
+        return None
+    return {
+        "id": session["user_id"],
+        "full_name": session.get("full_name") or session.get("email") or "Пользователь",
+        "email": session.get("email", ""),
+        "role": session.get("role", "user"),
+        "role_label": "Администратор" if session.get("role") == "admin" else "Сотрудник",
+        "department_label": session.get("department_label") or "Администрация",
+    }
+
+
+def render_page(template_name, **context):
+    user = current_user()
+    base = {
+        "user_id": user["id"] if user else None,
+        "full_name": user["full_name"] if user else "",
+        "role": user["role"] if user else "user",
+        "role_label": user["role_label"] if user else "Сотрудник",
+        "department_label": user["department_label"] if user else "",
+    }
+    base.update(context)
+    return render_template(template_name, **base)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    error = None
+    if request.method == "POST":
+        email = (request.form.get("email") or "").strip().lower()
+        password = request.form.get("password") or ""
+
+        if not email or not password:
+            error = "Введите электронную почту и пароль."
+        else:
             try:
-                cur.execute(s)
-            except Exception as e:
-                errors.append(f"{e} -> {s[:120]}")
+                conn = get_db_connection()
+                cur = conn.cursor()
+                cols = table_columns(cur, "users")
+                cur.execute("SELECT * FROM `users` WHERE LOWER(`email`) = %s LIMIT 1", (email,))
+                u = cur.fetchone()
 
-        conn.commit()
-        cur.close()
-        conn.close()
-        return jsonify({"status": "done", "errors": errors})
-    except Exception as e:
-        return jsonify({"status": "fatal", "error": repr(e)}), 500
+                role_raw = (u.get("role") or "user").lower() if u else "user"
+                is_admin = role_raw in ("admin", "administrator", "администратор")
+
+                dept_name = "Администрация" if is_admin else "Общий отдел"
+                if u and "department_id" in cols and u.get("department_id"):
+                    cur.execute("SELECT `name` FROM `departments` WHERE `id` = %s", (u["department_id"],))
+                    d = cur.fetchone()
+                    if d:
+                        dept_name = d["name"]
+                elif u and "department" in cols and u.get("department"):
+                    dept_name = u["department"]
+
+                cur.close()
+                conn.close()
+
+                stored_pass = ""
+                if u:
+                    stored_pass = (
+                        u.get("password_hash")
+                        or u.get("password")
+                        or u.get("pass_hash")
+                        or ""
+                    )
+
+                valid = False
+                if u and stored_pass:
+                    if stored_pass.startswith(("scrypt:", "pbkdf2:", "argon2:")):
+                        valid = check_password_hash(stored_pass, password)
+                    else:
+                        valid = (stored_pass == password)
+
+                if valid:
+                    session.clear()
+                    session["user_id"] = u["id"]
+                    session["email"] = u.get("email", email)
+                    full_name = (
+                        u.get("full_name")
+                        or u.get("name")
+                        or u.get("username")
+                        or u.get("email")
+                        or "Пользователь"
+                    )
+                    session["full_name"] = full_name
+                    session["role"] = "admin" if is_admin else "user"
+                    session["department_label"] = dept_name
+                    return redirect(url_for("index"))
+                else:
+                    error = "Неверная почта или пароль."
+            except Exception as e:
+                error = f"Ошибка входа: {e}"
+
+    return render_page("login.html", error=error)
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    error = None
+    form_data = {}
+    if request.method == "POST":
+        full_name = (request.form.get("full_name") or request.form.get("name") or "").strip()
+        email = (request.form.get("email") or "").strip().lower()
+        role_raw = (request.form.get("role") or "user").strip().lower()
+        role = "admin" if role_raw in ("admin", "administrator", "администратор") else "user"
+        department = (request.form.get("department") or "").strip()
+        password = request.form.get("password") or ""
+        confirm_password = request.form.get("confirm_password") or ""
+
+        if role == "admin":
+            department_label = "Администрация"
+        else:
+            department_label = department or "Отдел оргтехники"
+
+        form_data = {
+            "full_name": full_name,
+            "email": email,
+            "role": role,
+            "department": department,
+        }
+
+        if not email or not password:
+            error = "Укажите электронную почту и пароль."
+        elif confirm_password and password != confirm_password:
+            error = "Пароли не совпадают."
+        elif role == "user" and not department:
+            error = "Выберите отдел."
+        else:
+            try:
+                conn = get_db_connection()
+                cur = conn.cursor()
+                ensure_defaults(cur)
+                cols = table_columns(cur, "users")
+
+                cur.execute("SELECT `id` FROM `users` WHERE LOWER(`email`) = %s LIMIT 1", (email,))
+                if cur.fetchone():
+                    error = "Пользователь с такой почтой уже зарегистрирован."
+                else:
+                    pw_hash = generate_password_hash(password)
+                    insert_cols = []
+                    insert_vals = []
+
+                    if "full_name" in cols:
+                        insert_cols.append("`full_name`")
+                        insert_vals.append(full_name or email.split("@")[0])
+                    elif "name" in cols:
+                        insert_cols.append("`name`")
+                        insert_vals.append(full_name or email.split("@")[0])
+                    elif "username" in cols:
+                        insert_cols.append("`username`")
+                        insert_vals.append(full_name or email.split("@")[0])
+
+                    insert_cols.append("`email`")
+                    insert_vals.append(email)
+
+                    if "password_hash" in cols:
+                        insert_cols.append("`password_hash`")
+                        insert_vals.append(pw_hash)
+                    elif "password" in cols:
+                        insert_cols.append("`password`")
+                        insert_vals.append(pw_hash)
+
+                    if "role" in cols:
+                        insert_cols.append("`role`")
+                        insert_vals.append(role)
+
+                    if role == "user":
+                        if "department_id" in cols:
+                            dept_id = get_or_create_department_id(cur, department_label)
+                            insert_cols.append("`department_id`")
+                            insert_vals.append(dept_id)
+                        elif "department" in cols:
+                            insert_cols.append("`department`")
+                            insert_vals.append(department_label)
+
+                    placeholders = ", ".join(["%s"] * len(insert_vals))
+                    sql = f"INSERT INTO `users` ({', '.join(insert_cols)}) VALUES ({placeholders})"
+                    cur.execute(sql, tuple(insert_vals))
+                    conn.commit()
+                    new_id = cur.lastrowid
+                    cur.close()
+                    conn.close()
+
+                    session.clear()
+                    session["user_id"] = new_id
+                    session["email"] = email
+                    session["full_name"] = full_name or email.split("@")[0]
+                    session["role"] = role
+                    session["department_label"] = department_label
+                    return redirect(url_for("index"))
+
+                cur.close()
+                conn.close()
+            except Exception as e:
+                error = f"Ошибка регистрации: {e}"
+
+    return render_page("register.html", error=error, form_data=form_data)
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
 
 
 @app.route("/")
 def index():
+    user = current_user()
+    if not user:
+        return redirect(url_for("login"))
+
+    search_q = (request.args.get("q") or "").strip()
+    status_filter = request.args.get("status") or "all"
+    priority_filter = request.args.get("priority") or "all"
+    category_filter = request.args.get("category") or "all"
+
+    counts = {"total": 0, "new": 0, "in_progress": 0, "done": 0}
+    tickets_out = []
+
     try:
         conn = get_db_connection()
         cur = conn.cursor()
-        cur.execute("SHOW TABLES")
-        tables = cur.fetchall()
+        t_cols = table_columns(cur, "tickets")
+        u_cols = table_columns(cur, "users")
+
+        name_expr = "u.`email`"
+        if "full_name" in u_cols:
+            name_expr = "COALESCE(u.`full_name`, u.`email`)"
+        elif "name" in u_cols:
+            name_expr = "COALESCE(u.`name`, u.`email`)"
+        elif "username" in u_cols:
+            name_expr = "COALESCE(u.`username`, u.`email`)"
+
+        author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
+
+        sql = f"""
+            SELECT
+                t.*,
+                c.`name` AS category_name,
+                d.`name` AS department_name,
+                {name_expr} AS author_name
+            FROM `tickets` t
+            LEFT JOIN `categories` c ON t.`category_id` = c.`id`
+            LEFT JOIN `departments` d ON t.`department_id` = d.`id`
+            LEFT JOIN `users` u ON {f't.`{author_fk}` = u.`id`' if author_fk else '1=0'}
+            ORDER BY t.`id` DESC
+        """
+        cur.execute(sql)
+        rows = cur.fetchall()
         cur.close()
         conn.close()
-        return jsonify({"status": "ok", "tables": tables})
+
+        for r in rows:
+            st = (r.get("status") or "new").lower()
+            counts["total"] += 1
+            if st in ("in_progress", "в работе"):
+                counts["in_progress"] += 1
+            elif st in ("closed", "done", "resolved", "завершена", "закрыта"):
+                counts["done"] += 1
+            else:
+                counts["new"] += 1
+
+            cat_val = r.get("category_name") or r.get("category") or "Прочее"
+            dept_val = r.get("department_name") or r.get("department") or "Общий отдел"
+            prio_val = r.get("priority") or "medium"
+            owner_val = r.get(author_fk) if author_fk else None
+
+            if search_q and search_q.lower() not in (r.get("title") or "").lower():
+                continue
+            if status_filter != "all":
+                if status_filter == "done" and st not in ("closed", "done", "resolved", "завершена", "закрыта"):
+                    continue
+                elif status_filter != "done" and st != status_filter:
+                    continue
+            if priority_filter != "all" and prio_val != priority_filter:
+                continue
+            if category_filter != "all" and cat_val != category_filter:
+                continue
+
+            tickets_out.append({
+                "id": r["id"],
+                "title": r.get("title") or "",
+                "category": cat_val,
+                "department": dept_val,
+                "priority": prio_val,
+                "status": r.get("status") or "new",
+                "author_name": r.get("author_name") or "Пользователь",
+                "owner_id": owner_val,
+            })
     except Exception as e:
-        return jsonify({"status": "error", "error": repr(e)}), 500
+        return f"Ошибка загрузки заявок: {e}", 500
+
+    return render_page(
+        "index.html",
+        tickets=tickets_out,
+        counts=counts,
+        search_q=search_q,
+        status_filter=status_filter,
+        priority_filter=priority_filter,
+        category_filter=category_filter,
+    )
+
+
+@app.route("/create", methods=["GET", "POST"])
+def create_ticket():
+    user = current_user()
+    if not user:
+        return redirect(url_for("login"))
+
+    error = None
+    form_data = {"priority": "medium"}
+
+    if request.method == "POST":
+        title = (request.form.get("title") or "").strip()
+        category = (request.form.get("category") or "Оборудование").strip()
+        department = (request.form.get("department") or "Отдел оргтехники").strip()
+        priority = (request.form.get("priority") or "medium").strip()
+        description = (request.form.get("description") or "").strip()
+
+        form_data = {
+            "title": title,
+            "category": category,
+            "department": department,
+            "priority": priority,
+            "description": description,
+        }
+
+        if not title:
+            error = "Укажите тему заявки."
+        else:
+            try:
+                file = request.files.get("attachment")
+                filename = None
+                if file and file.filename:
+                    safe = secure_filename(file.filename)
+                    if safe:
+                        filename = safe
+                        file.save(os.path.join(UPLOAD_FOLDER, safe))
+
+                conn = get_db_connection()
+                cur = conn.cursor()
+                ensure_defaults(cur)
+                cols = table_columns(cur, "tickets")
+
+                insert_cols = ["`title`"]
+                insert_vals = [title]
+
+                if "description" in cols:
+                    insert_cols.append("`description`")
+                    insert_vals.append(description or "Без описания")
+
+                if "status" in cols:
+                    insert_cols.append("`status`")
+                    insert_vals.append("new")
+
+                if "priority" in cols:
+                    insert_cols.append("`priority`")
+                    insert_vals.append(priority)
+
+                if "category_id" in cols:
+                    insert_cols.append("`category_id`")
+                    insert_vals.append(get_or_create_category_id(cur, category))
+                elif "category" in cols:
+                    insert_cols.append("`category`")
+                    insert_vals.append(category)
+
+                if "department_id" in cols:
+                    insert_cols.append("`department_id`")
+                    insert_vals.append(get_or_create_department_id(cur, department))
+                elif "department" in cols:
+                    insert_cols.append("`department`")
+                    insert_vals.append(department)
+
+                if "author_id" in cols:
+                    insert_cols.append("`author_id`")
+                    insert_vals.append(user["id"])
+                elif "user_id" in cols:
+                    insert_cols.append("`user_id`")
+                    insert_vals.append(user["id"])
+
+                if filename and "attachment" in cols:
+                    insert_cols.append("`attachment`")
+                    insert_vals.append(filename)
+
+                placeholders = ", ".join(["%s"] * len(insert_vals))
+                cur.execute(
+                    f"INSERT INTO `tickets` ({', '.join(insert_cols)}) VALUES ({placeholders})",
+                    tuple(insert_vals),
+                )
+                conn.commit()
+                cur.close()
+                conn.close()
+                return redirect(url_for("index"))
+            except Exception as e:
+                error = f"Ошибка сохранения заявки: {e}"
+
+    return render_page("create_ticket.html", error=error, form_data=form_data, edit_ticket_id=None)
+
+
+@app.route("/tickets/<int:ticket_id>")
+def view_ticket(ticket_id):
+    user = current_user()
+    if not user:
+        return redirect(url_for("login"))
+
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        t_cols = table_columns(cur, "tickets")
+        u_cols = table_columns(cur, "users")
+
+        name_expr = "u.`email`"
+        if "full_name" in u_cols:
+            name_expr = "COALESCE(u.`full_name`, u.`email`)"
+        elif "name" in u_cols:
+            name_expr = "COALESCE(u.`name`, u.`email`)"
+        elif "username" in u_cols:
+            name_expr = "COALESCE(u.`username`, u.`email`)"
+
+        author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
+
+        cur.execute(
+            f"""
+            SELECT
+                t.*,
+                c.`name` AS category_name,
+                d.`name` AS department_name,
+                {name_expr} AS author_name
+            FROM `tickets` t
+            LEFT JOIN `categories` c ON t.`category_id` = c.`id`
+            LEFT JOIN `departments` d ON t.`department_id` = d.`id`
+            LEFT JOIN `users` u ON {f't.`{author_fk}` = u.`id`' if author_fk else '1=0'}
+            WHERE t.`id` = %s
+            """,
+            (ticket_id,),
+        )
+        t = cur.fetchone()
+        cur.close()
+        conn.close()
+
+        if not t:
+            return redirect(url_for("index"))
+
+        owner_id = t.get(author_fk) if author_fk else None
+        ticket_data = {
+            "id": t["id"],
+            "title": t.get("title") or "",
+            "description": t.get("description") or "",
+            "category": t.get("category_name") or t.get("category") or "Прочее",
+            "department": t.get("department_name") or t.get("department") or "Общий отдел",
+            "priority": t.get("priority") or "medium",
+            "status": t.get("status") or "new",
+            "author_name": t.get("author_name") or "Пользователь",
+            "owner_id": owner_id,
+            "attachment": t.get("attachment") if "attachment" in t_cols else None,
+            "created_at": t.get("created_at"),
+        }
+        return render_page("ticket_detail.html", ticket=ticket_data)
+    except Exception as e:
+        return f"Ошибка просмотра заявки: {e}", 500
+
+
+@app.route("/tickets/<int:ticket_id>/edit", methods=["GET", "POST"])
+def edit_ticket(ticket_id):
+    user = current_user()
+    if not user:
+        return redirect(url_for("login"))
+
+    error = None
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        t_cols = table_columns(cur, "tickets")
+        author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
+
+        cur.execute(
+            """
+            SELECT t.*, c.`name` AS category_name, d.`name` AS department_name
+            FROM `tickets` t
+            LEFT JOIN `categories` c ON t.`category_id` = c.`id`
+            LEFT JOIN `departments` d ON t.`department_id` = d.`id`
+            WHERE t.`id` = %s
+            """,
+            (ticket_id,),
+        )
+        t = cur.fetchone()
+        if not t:
+            cur.close()
+            conn.close()
+            return redirect(url_for("index"))
+
+        owner_id = t.get(author_fk) if author_fk else None
+        if user["role"] != "admin" and owner_id != user["id"]:
+            cur.close()
+            conn.close()
+            return redirect(url_for("index"))
+
+        form_data = {
+            "title": t.get("title") or "",
+            "category": t.get("category_name") or t.get("category") or "Оборудование",
+            "department": t.get("department_name") or t.get("department") or "Отдел оргтехники",
+            "priority": t.get("priority") or "medium",
+            "description": t.get("description") or "",
+        }
+
+        if request.method == "POST":
+            title = (request.form.get("title") or "").strip()
+            category = (request.form.get("category") or "Оборудование").strip()
+            department = (request.form.get("department") or "Отдел оргтехники").strip()
+            priority = (request.form.get("priority") or "medium").strip()
+            description = (request.form.get("description") or "").strip()
+
+            form_data = {
+                "title": title,
+                "category": category,
+                "department": department,
+                "priority": priority,
+                "description": description,
+            }
+
+            if not title:
+                error = "Укажите тему заявки."
+            else:
+                ensure_defaults(cur)
+                sets = ["`title` = %s"]
+                vals = [title]
+
+                if "description" in t_cols:
+                    sets.append("`description` = %s")
+                    vals.append(description)
+                if "priority" in t_cols:
+                    sets.append("`priority` = %s")
+                    vals.append(priority)
+                if "category_id" in t_cols:
+                    sets.append("`category_id` = %s")
+                    vals.append(get_or_create_category_id(cur, category))
+                elif "category" in t_cols:
+                    sets.append("`category` = %s")
+                    vals.append(category)
+                if "department_id" in t_cols:
+                    sets.append("`department_id` = %s")
+                    vals.append(get_or_create_department_id(cur, department))
+                elif "department" in t_cols:
+                    sets.append("`department` = %s")
+                    vals.append(department)
+
+                vals.append(ticket_id)
+                cur.execute(f"UPDATE `tickets` SET {', '.join(sets)} WHERE `id` = %s", tuple(vals))
+                conn.commit()
+                cur.close()
+                conn.close()
+                return redirect(url_for("index"))
+
+        cur.close()
+        conn.close()
+    except Exception as e:
+        error = f"Ошибка редактирования: {e}"
+        form_data = {"priority": "medium"}
+
+    return render_page("create_ticket.html", error=error, form_data=form_data, edit_ticket_id=ticket_id)
+
+
+@app.route("/tickets/<int:ticket_id>/status", methods=["POST"])
+def update_ticket_status(ticket_id):
+    user = current_user()
+    if not user or user["role"] != "admin":
+        return redirect(url_for("index"))
+
+    new_status = (request.form.get("status") or "").strip()
+    if new_status in ("new", "in_progress", "done", "closed"):
+        try:
+            conn = get_db_connection()
+            cur = conn.cursor()
+            cur.execute("UPDATE `tickets` SET `status` = %s WHERE `id` = %s", (new_status, ticket_id))
+            conn.commit()
+            cur.close()
+            conn.close()
+        except Exception:
+            pass
+
+    return redirect(url_for("index"))
+
+
+@app.route("/tickets/<int:ticket_id>/delete", methods=["POST"])
+def delete_ticket(ticket_id):
+    user = current_user()
+    if not user:
+        return redirect(url_for("login"))
+
+    try:
+        conn = get_db_connection()
+        cur = conn.cursor()
+        t_cols = table_columns(cur, "tickets")
+        author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
+
+        cur.execute("SELECT * FROM `tickets` WHERE `id` = %s", (ticket_id,))
+        t = cur.fetchone()
+        if t:
+            owner_id = t.get(author_fk) if author_fk else None
+            if user["role"] == "admin" or owner_id == user["id"]:
+                cur.execute("DELETE FROM `tickets` WHERE `id` = %s", (ticket_id,))
+                conn.commit()
+
+        cur.close()
+        conn.close()
+    except Exception:
+        pass
+
+    return redirect(url_for("index"))
 
 
 if __name__ == "__main__":
