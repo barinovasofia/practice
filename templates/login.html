@@ -14,119 +14,99 @@
 
     body {
       min-height: 100vh;
-      background: #f4f6fb;
-      color: #1e293b;
+      background: #f5f7fb;
+      color: #0f172a;
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 24px;
+      padding: 16px;
     }
 
     .auth-card {
       width: 100%;
-      max-width: 420px;
+      max-width: 400px;
       background: #ffffff;
       border: 1px solid #e2e8f0;
-      border-radius: 18px;
-      padding: 32px;
-      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05);
+      border-radius: 12px;
+      padding: 24px;
     }
 
     .auth-title {
-      font-size: 22px;
+      font-size: 20px;
       font-weight: 700;
-      text-align: center;
-      color: #0f172a;
-      margin-bottom: 6px;
-    }
-
-    .auth-subtitle {
-      font-size: 14px;
-      color: #64748b;
-      text-align: center;
-      margin-bottom: 24px;
-    }
-
-    .field {
-      margin-bottom: 16px;
-    }
-
-    label {
-      display: block;
-      font-size: 13px;
-      font-weight: 500;
-      color: #334155;
-      margin-bottom: 6px;
-    }
-
-    input[type="email"],
-    input[type="password"] {
-      width: 100%;
-      padding: 11px 14px;
-      border-radius: 10px;
-      border: 1px solid #cbd5e1;
-      background: #ffffff;
-      color: #0f172a;
-      font-size: 14px;
-      outline: none;
-      transition: border-color 0.2s, box-shadow 0.2s;
-    }
-
-    input:focus {
-      border-color: #4f46e5;
-      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
-    }
-
-    .btn-primary {
-      width: 100%;
-      margin-top: 8px;
-      padding: 12px 16px;
-      border: none;
-      border-radius: 10px;
-      background: #4f46e5;
-      color: #ffffff;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background 0.2s;
-    }
-
-    .btn-primary:hover {
-      background: #4338ca;
-    }
-
-    .auth-footer {
-      margin-top: 18px;
-      text-align: center;
-      font-size: 13px;
-      color: #64748b;
-    }
-
-    .auth-footer a {
-      color: #4f46e5;
-      text-decoration: none;
-      font-weight: 500;
-    }
-
-    .auth-footer a:hover {
-      text-decoration: underline;
+      margin-bottom: 18px;
     }
 
     .error-box {
       background: #fef2f2;
       border: 1px solid #fecaca;
-      color: #b91c1c;
-      border-radius: 10px;
+      color: #dc2626;
       padding: 10px 12px;
+      border-radius: 8px;
       font-size: 13px;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+
+    input {
+      width: 100%;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      font-size: 14px;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: #4f46e5;
+    }
+
+    .btn-submit {
+      width: 100%;
+      height: 40px;
+      border: none;
+      border-radius: 8px;
+      background: #4f46e5;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 4px;
+    }
+
+    .btn-submit:hover {
+      background: #4338ca;
+    }
+
+    .auth-footer {
+      margin-top: 14px;
+      font-size: 13px;
+      color: #64748b;
+      text-align: center;
+    }
+
+    .auth-footer a {
+      color: #4f46e5;
+      text-decoration: none;
+      font-weight: 600;
     }
   </style>
 </head>
 <body>
   <div class="auth-card">
-    <h1 class="auth-title">Вход</h1>
-    <p class="auth-subtitle">Войдите в учётную запись Helpdesk</p>
+    <h1 class="auth-title">Вход в Helpdesk</h1>
 
     {% if error %}
       <div class="error-box">{{ error }}</div>
@@ -143,11 +123,11 @@
         <input type="password" id="password" name="password" required />
       </div>
 
-      <button type="submit" class="btn-primary">Войти</button>
+      <button type="submit" class="btn-submit">Войти</button>
     </form>
 
     <div class="auth-footer">
-      Нет аккаунта? <a href="/register">Зарегистрироваться</a>
+      Нет аккаунта? <a href="/register">Регистрация</a>
     </div>
   </div>
 </body>
