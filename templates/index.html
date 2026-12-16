@@ -313,6 +313,11 @@
       white-space: nowrap;
     }
 
+    td.actions-col {
+      white-space: nowrap;
+      min-width: 240px;
+    }
+
     tr:last-child td {
       border-bottom: none;
     }
@@ -357,7 +362,7 @@
     }
 
     .actions-cell {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 6px;
       flex-wrap: nowrap;
@@ -550,7 +555,7 @@
                     {% endif %}
                   </td>
                   <td class="nowrap-col">{{ t.author_name }}</td>
-                  <td class="nowrap-col">
+                  <td class="actions-col">
                     <div class="actions-cell">
                       <a href="/tickets/{{ t.id }}" class="act-btn">Просмотр</a>
 
