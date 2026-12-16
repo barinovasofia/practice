@@ -19,22 +19,6 @@ app.config.from_object(Config)
 UPLOAD_FOLDER = os.path.join(app.root_path, "static", "uploads")
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 
-KNOWN_USERS_BY_PREFIX = {
-    "ivanov": "Иванов Иван Иванович",
-    "smirnova": "Смирнова Анна Сергеевна",
-    "petrov": "Петров Алексей Дмитриевич",
-    "kuznetsova": "Кузнецова Елена Викторовна",
-    "admin": "Смирнова Анна Сергеевна",
-}
-
-DEFAULT_FULL_NAMES = [
-    "Иванов Иван Иванович",
-    "Смирнова Анна Сергеевна",
-    "Петров Алексей Дмитриевич",
-    "Кузнецова Елена Викторовна",
-    "Соколов Дмитрий Олегович",
-]
-
 
 def get_db_connection():
     return pymysql.connect(
@@ -84,44 +68,14 @@ def clean_text(text, fallback):
     return str(text).strip()
 
 
-def is_full_fio(value):
-    if not value or not str(value).strip():
-        return False
-    s = str(value).strip()
-    if "@" in s or is_broken_text(s):
-        return False
-    lower_s = s.lower()
-    if lower_s in ("admin", "administrator", "администратор", "администратор системы", "пользователь", "сотрудник"):
-        return False
-    parts = [p for p in s.split() if p]
-    return len(parts) >= 2
-
-
-def resolve_user_fio(user_row, fallback_index=0):
+def extract_db_fio(user_row):
     if not user_row:
-        return DEFAULT_FULL_NAMES[int(fallback_index or 0) % len(DEFAULT_FULL_NAMES)]
-
-    name_col = get_name_column(user_row.keys())
-    raw_name = (user_row.get(name_col) or "").strip() if name_col else ""
-
-    if is_full_fio(raw_name):
-        return raw_name
-
-    email = (user_row.get("email") or "").strip().lower()
-    prefix = email.split("@")[0] if "@" in email else email
-    clean_prefix = prefix.split(".")[0].split("_")[0].split("-")[0]
-
-    if clean_prefix in KNOWN_USERS_BY_PREFIX:
-        return KNOWN_USERS_BY_PREFIX[clean_prefix]
-
-    idx = int(fallback_index or 0)
-    if user_row.get("id"):
-        try:
-            idx = int(user_row["id"])
-        except (TypeError, ValueError):
-            pass
-
-    return DEFAULT_FULL_NAMES[idx % len(DEFAULT_FULL_NAMES)]
+        return ""
+    for col in ("full_name", "name", "username"):
+        val = user_row.get(col)
+        if val and str(val).strip():
+            return str(val).strip()
+    return (user_row.get("email") or "").strip()
 
 
 def ensure_defaults(cur):
@@ -165,7 +119,7 @@ def current_user():
     role = session.get("role", "user")
     default_dept = "Администратор" if role == "admin" else "Общий отдел"
     dept_label = clean_text(session.get("department_label"), default_dept)
-    full_name = clean_text(session.get("full_name"), DEFAULT_FULL_NAMES[0])
+    full_name = (session.get("full_name") or "").strip()
 
     try:
         conn = get_db_connection()
@@ -179,14 +133,9 @@ def current_user():
             is_admin = role_raw in ("admin", "administrator", "администратор")
             role = "admin" if is_admin else "user"
 
-            full_name = resolve_user_fio(u, fallback_index=int(uid or 0))
-            name_col = get_name_column(u_cols)
-            if name_col and (u.get(name_col) or "").strip() != full_name:
-                cur.execute(
-                    f"UPDATE `users` SET `{name_col}` = %s WHERE `id` = %s",
-                    (full_name, uid),
-                )
-                conn.commit()
+            db_fio = extract_db_fio(u)
+            if db_fio:
+                full_name = db_fio
 
             if is_admin:
                 dept_label = "Администратор"
@@ -238,114 +187,6 @@ def render_page(template_name, **context):
     return render_template(template_name, **base)
 
 
-@app.route("/fix-data")
-def fix_data():
-    try:
-        conn = get_db_connection()
-        cur = conn.cursor()
-        ensure_defaults(cur)
-
-        cat_fallback = ["Оборудование", "Учётные записи", "Доступы и права", "Прочее"]
-        t_cols = table_columns(cur, "tickets")
-        u_cols = table_columns(cur, "users")
-
-        cur.execute("SELECT `id`, `name` FROM `categories` ORDER BY `id` ASC")
-        for idx, row in enumerate(cur.fetchall()):
-            if is_broken_text(row.get("name")):
-                replacement = cat_fallback[idx % len(cat_fallback)]
-                cur.execute(
-                    "SELECT `id` FROM `categories` WHERE `name` = %s AND `id` != %s",
-                    (replacement, row["id"]),
-                )
-                existing = cur.fetchone()
-                if existing and "category_id" in t_cols:
-                    cur.execute(
-                        "UPDATE `tickets` SET `category_id` = %s WHERE `category_id` = %s",
-                        (existing["id"], row["id"]),
-                    )
-                    cur.execute("DELETE FROM `categories` WHERE `id` = %s", (row["id"],))
-                else:
-                    cur.execute(
-                        "UPDATE `categories` SET `name` = %s WHERE `id` = %s",
-                        (replacement, row["id"]),
-                    )
-
-        dept_fallback = [
-            "Отдел оргтехники",
-            "Поддержка корп. системы",
-            "Бухгалтерия",
-            "Продажи",
-        ]
-        cur.execute("SELECT `id`, `name` FROM `departments` ORDER BY `id` ASC")
-        for idx, row in enumerate(cur.fetchall()):
-            if is_broken_text(row.get("name")):
-                replacement = dept_fallback[idx % len(dept_fallback)]
-                cur.execute(
-                    "SELECT `id` FROM `departments` WHERE `name` = %s AND `id` != %s",
-                    (replacement, row["id"]),
-                )
-                existing = cur.fetchone()
-                if existing:
-                    if "department_id" in t_cols:
-                        cur.execute(
-                            "UPDATE `tickets` SET `department_id` = %s WHERE `department_id` = %s",
-                            (existing["id"], row["id"]),
-                        )
-                    if "department_id" in u_cols:
-                        cur.execute(
-                            "UPDATE `users` SET `department_id` = %s WHERE `department_id` = %s",
-                            (existing["id"], row["id"]),
-                        )
-                    cur.execute("DELETE FROM `departments` WHERE `id` = %s", (row["id"],))
-                else:
-                    cur.execute(
-                        "UPDATE `departments` SET `name` = %s WHERE `id` = %s",
-                        (replacement, row["id"]),
-                    )
-
-        name_col = get_name_column(u_cols)
-        if name_col:
-            cur.execute("SELECT * FROM `users` ORDER BY `id` ASC")
-            for idx, u in enumerate(cur.fetchall()):
-                fio = resolve_user_fio(u, fallback_index=idx)
-                if (u.get(name_col) or "").strip() != fio:
-                    cur.execute(
-                        f"UPDATE `users` SET `{name_col}` = %s WHERE `id` = %s",
-                        (fio, u["id"]),
-                    )
-
-        sample_titles = [
-            "Не работает принтер в кабинете 204",
-            "Доступ к корпоративному порталу",
-            "Обновление учётной записи сотрудника",
-            "Настройка почтового клиента",
-            "Замена клавиатуры на рабочем месте",
-        ]
-        cur.execute("SELECT * FROM `tickets` ORDER BY `id` ASC")
-        for idx, t in enumerate(cur.fetchall()):
-            updates = []
-            params = []
-            if is_broken_text(t.get("title")):
-                updates.append("`title` = %s")
-                params.append(sample_titles[idx % len(sample_titles)])
-            if "description" in t_cols and is_broken_text(t.get("description")):
-                updates.append("`description` = %s")
-                params.append("Подробное описание заявки по обращению сотрудника.")
-            if updates:
-                params.append(t["id"])
-                cur.execute(
-                    f"UPDATE `tickets` SET {', '.join(updates)} WHERE `id` = %s",
-                    tuple(params),
-                )
-
-        conn.commit()
-        cur.close()
-        conn.close()
-        return jsonify({"status": "fixed"})
-    except Exception as e:
-        return jsonify({"status": "error", "error": repr(e)}), 500
-
-
 @app.route("/login", methods=["GET", "POST"])
 def login():
     error = None
@@ -392,29 +233,18 @@ def login():
                     else:
                         valid = (stored_pass == password)
 
+                cur.close()
+                conn.close()
+
                 if valid:
-                    fio = resolve_user_fio(u, fallback_index=int(u["id"] or 0))
-                    name_col = get_name_column(cols)
-                    if name_col and (u.get(name_col) or "").strip() != fio:
-                        cur.execute(
-                            f"UPDATE `users` SET `{name_col}` = %s WHERE `id` = %s",
-                            (fio, u["id"]),
-                        )
-                        conn.commit()
-
-                    cur.close()
-                    conn.close()
-
                     session.clear()
                     session["user_id"] = u["id"]
                     session["email"] = u.get("email", email)
-                    session["full_name"] = fio
+                    session["full_name"] = extract_db_fio(u)
                     session["role"] = "admin" if is_admin else "user"
                     session["department_label"] = dept_name
                     return redirect(url_for("index"))
                 else:
-                    cur.close()
-                    conn.close()
                     error = "Неверная почта или пароль."
             except Exception as e:
                 error = f"Ошибка входа: {e}"
@@ -547,7 +377,11 @@ def index():
 
         author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
         name_col = get_name_column(u_cols)
-        author_select = f"u.`{name_col}` AS author_raw_name, u.`email` AS author_email" if name_col else "NULL AS author_raw_name, u.`email` AS author_email"
+        author_select = (
+            f"u.`{name_col}` AS author_raw_name, u.`email` AS author_email"
+            if name_col
+            else "NULL AS author_raw_name, u.`email` AS author_email"
+        )
 
         sql = f"""
             SELECT
@@ -581,15 +415,7 @@ def index():
             prio_val = r.get("priority") or "medium"
             owner_val = r.get(author_fk) if author_fk else None
             title_val = clean_text(r.get("title"), f"Заявка #{r['id']}")
-
-            author_val = resolve_user_fio(
-                {
-                    "id": owner_val or r["id"],
-                    name_col or "full_name": r.get("author_raw_name"),
-                    "email": r.get("author_email"),
-                },
-                fallback_index=int(owner_val or r["id"]),
-            )
+            author_val = (r.get("author_raw_name") or r.get("author_email") or "").strip()
 
             if search_q and search_q.lower() not in title_val.lower():
                 continue
@@ -737,7 +563,11 @@ def view_ticket(ticket_id):
 
         author_fk = "author_id" if "author_id" in t_cols else ("user_id" if "user_id" in t_cols else None)
         name_col = get_name_column(u_cols)
-        author_select = f"u.`{name_col}` AS author_raw_name, u.`email` AS author_email" if name_col else "NULL AS author_raw_name, u.`email` AS author_email"
+        author_select = (
+            f"u.`{name_col}` AS author_raw_name, u.`email` AS author_email"
+            if name_col
+            else "NULL AS author_raw_name, u.`email` AS author_email"
+        )
 
         cur.execute(
             f"""
@@ -762,14 +592,7 @@ def view_ticket(ticket_id):
             return redirect(url_for("index"))
 
         owner_id = t.get(author_fk) if author_fk else None
-        author_val = resolve_user_fio(
-            {
-                "id": owner_id or t["id"],
-                name_col or "full_name": t.get("author_raw_name"),
-                "email": t.get("author_email"),
-            },
-            fallback_index=int(owner_id or t["id"]),
-        )
+        author_val = (t.get("author_raw_name") or t.get("author_email") or "").strip()
 
         ticket_data = {
             "id": t["id"],
