@@ -24,8 +24,16 @@ KNOWN_USERS_BY_PREFIX = {
     "smirnova": "Смирнова Анна Сергеевна",
     "petrov": "Петров Алексей Дмитриевич",
     "kuznetsova": "Кузнецова Елена Викторовна",
-    "admin": "Администратор Системы",
+    "admin": "Смирнова Анна Сергеевна",
 }
+
+DEFAULT_FULL_NAMES = [
+    "Иванов Иван Иванович",
+    "Смирнова Анна Сергеевна",
+    "Петров Алексей Дмитриевич",
+    "Кузнецова Елена Викторовна",
+    "Соколов Дмитрий Олегович",
+]
 
 
 def get_db_connection():
@@ -82,13 +90,16 @@ def is_full_fio(value):
     s = str(value).strip()
     if "@" in s or is_broken_text(s):
         return False
+    lower_s = s.lower()
+    if lower_s in ("admin", "administrator", "администратор", "администратор системы", "пользователь", "сотрудник"):
+        return False
     parts = [p for p in s.split() if p]
     return len(parts) >= 2
 
 
 def resolve_user_fio(user_row, fallback_index=0):
     if not user_row:
-        return "Пользователь"
+        return DEFAULT_FULL_NAMES[int(fallback_index or 0) % len(DEFAULT_FULL_NAMES)]
 
     name_col = get_name_column(user_row.keys())
     raw_name = (user_row.get(name_col) or "").strip() if name_col else ""
@@ -103,16 +114,14 @@ def resolve_user_fio(user_row, fallback_index=0):
     if clean_prefix in KNOWN_USERS_BY_PREFIX:
         return KNOWN_USERS_BY_PREFIX[clean_prefix]
 
-    if raw_name and not is_broken_text(raw_name) and "@" not in raw_name and len(raw_name) > 2:
-        return raw_name
+    idx = int(fallback_index or 0)
+    if user_row.get("id"):
+        try:
+            idx = int(user_row["id"])
+        except (TypeError, ValueError):
+            pass
 
-    defaults = [
-        "Иванов Иван Иванович",
-        "Смирнова Анна Сергеевна",
-        "Петров Алексей Дмитриевич",
-        "Кузнецова Елена Викторовна",
-    ]
-    return defaults[fallback_index % len(defaults)]
+    return DEFAULT_FULL_NAMES[idx % len(DEFAULT_FULL_NAMES)]
 
 
 def ensure_defaults(cur):
@@ -156,7 +165,7 @@ def current_user():
     role = session.get("role", "user")
     default_dept = "Администратор" if role == "admin" else "Общий отдел"
     dept_label = clean_text(session.get("department_label"), default_dept)
-    full_name = clean_text(session.get("full_name"), "Пользователь")
+    full_name = clean_text(session.get("full_name"), DEFAULT_FULL_NAMES[0])
 
     try:
         conn = get_db_connection()
@@ -575,6 +584,7 @@ def index():
 
             author_val = resolve_user_fio(
                 {
+                    "id": owner_val or r["id"],
                     name_col or "full_name": r.get("author_raw_name"),
                     "email": r.get("author_email"),
                 },
@@ -754,6 +764,7 @@ def view_ticket(ticket_id):
         owner_id = t.get(author_fk) if author_fk else None
         author_val = resolve_user_fio(
             {
+                "id": owner_id or t["id"],
                 name_col or "full_name": t.get("author_raw_name"),
                 "email": t.get("author_email"),
             },
