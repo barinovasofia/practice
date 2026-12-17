@@ -111,6 +111,8 @@
   <div class="auth-card">
     <h1 class="auth-title">Регистрация</h1>
 
+    {% set fd = form_data or {} %}
+
     {% if error %}
       <div class="error-box">{{ error }}</div>
     {% endif %}
@@ -118,29 +120,29 @@
     <form method="POST" action="/register">
       <div class="field">
         <label for="full_name">ФИО</label>
-        <input type="text" id="full_name" name="full_name" value="{{ form_data.full_name or '' }}" required />
+        <input type="text" id="full_name" name="full_name" value="{{ fd.full_name or '' }}" required />
       </div>
 
       <div class="field">
         <label for="email">Электронная почта</label>
-        <input type="email" id="email" name="email" value="{{ form_data.email or '' }}" required />
+        <input type="email" id="email" name="email" value="{{ fd.email or '' }}" required />
       </div>
 
       <div class="field">
         <label for="role">Роль</label>
         <select id="role" name="role" onchange="toggleDept()">
-          <option value="user" {% if (form_data.role or 'user') == 'user' %}selected{% endif %}>Сотрудник</option>
-          <option value="admin" {% if form_data.role == 'admin' %}selected{% endif %}>Администратор</option>
+          <option value="user" {% if (fd.role or 'user') == 'user' %}selected{% endif %}>Сотрудник</option>
+          <option value="admin" {% if fd.role == 'admin' %}selected{% endif %}>Администратор</option>
         </select>
       </div>
 
       <div class="field" id="dept-field">
         <label for="department">Отдел</label>
         <select id="department" name="department">
-          <option value="Отдел оргтехники" {% if form_data.department == 'Отдел оргтехники' %}selected{% endif %}>Отдел оргтехники</option>
-          <option value="Поддержка корп. системы" {% if form_data.department == 'Поддержка корп. системы' %}selected{% endif %}>Поддержка корп. системы</option>
-          <option value="Бухгалтерия" {% if form_data.department == 'Бухгалтерия' %}selected{% endif %}>Бухгалтерия</option>
-          <option value="Продажи" {% if form_data.department == 'Продажи' %}selected{% endif %}>Продажи</option>
+          <option value="Отдел оргтехники" {% if fd.department == 'Отдел оргтехники' %}selected{% endif %}>Отдел оргтехники</option>
+          <option value="Поддержка корп. системы" {% if fd.department == 'Поддержка корп. системы' %}selected{% endif %}>Поддержка корп. системы</option>
+          <option value="Бухгалтерия" {% if fd.department == 'Бухгалтерия' %}selected{% endif %}>Бухгалтерия</option>
+          <option value="Продажи" {% if fd.department == 'Продажи' %}selected{% endif %}>Продажи</option>
         </select>
       </div>
 
