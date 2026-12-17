@@ -23,10 +23,18 @@ CATEGORY_FALLBACK_IDS = {
 }
 
 
+def get_db_port():
+    raw_port = os.environ.get("DB_PORT", app.config.get("DB_PORT", 3306))
+    try:
+        return int(raw_port)
+    except (TypeError, ValueError):
+        return 3306
+
+
 def get_db_connection():
     return pymysql.connect(
         host=app.config["DB_HOST"],
-        port=int(app.config["DB_PORT"]),
+        port=get_db_port(),
         user=app.config["DB_USER"],
         password=app.config["DB_PASSWORD"],
         database=app.config["DB_NAME"],
@@ -262,9 +270,15 @@ def ping_db():
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
-            cursor.execute("SELECT 1 AS ok")
+            cursor.execute("SELECT 1 AS ok, DATABASE() AS current_db")
             row = cursor.fetchone()
-        return {"status": "connected", "db": app.config["DB_NAME"], "result": row}
+        return {
+            "status": "connected",
+            "host": app.config["DB_HOST"],
+            "port": get_db_port(),
+            "db": app.config["DB_NAME"],
+            "result": row,
+        }
     finally:
         conn.close()
 
@@ -936,4 +950,4 @@ def delete_ticket(ticket_id):
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=True)
