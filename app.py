@@ -40,6 +40,7 @@ def get_db_connection():
         database=app.config["DB_NAME"],
         charset="utf8mb4",
         cursorclass=pymysql.cursors.DictCursor,
+        connect_timeout=10,
     )
 
 
@@ -267,8 +268,9 @@ def can_edit_or_delete_ticket(cursor, ticket_id):
 
 @app.route("/ping-db")
 def ping_db():
-    conn = get_db_connection()
+    conn = None
     try:
+        conn = get_db_connection()
         with conn.cursor() as cursor:
             cursor.execute("SELECT 1 AS ok, DATABASE() AS current_db")
             row = cursor.fetchone()
@@ -279,8 +281,17 @@ def ping_db():
             "db": app.config["DB_NAME"],
             "result": row,
         }
+    except pymysql.MySQLError as err:
+        return {
+            "status": "error",
+            "host": app.config["DB_HOST"],
+            "port": get_db_port(),
+            "db": app.config["DB_NAME"],
+            "error": str(err),
+        }, 500
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -296,23 +307,47 @@ def register():
         if role not in ("user", "admin"):
             role = "user"
 
+        form_data = {
+            "full_name": full_name,
+            "email": email,
+            "department": department_name,
+            "role": role,
+        }
+
         if not full_name or not email or not password:
-            return render_template("register.html", error="Заполните все обязательные поля")
+            return render_template(
+                "register.html",
+                error="Заполните все обязательные поля",
+                form_data=form_data,
+            )
 
         if role == "user" and not department_name:
-            return render_template("register.html", error="Выберите отдел для сотрудника")
+            return render_template(
+                "register.html",
+                error="Выберите отдел для сотрудника",
+                form_data=form_data,
+            )
 
         if password != confirm_password:
-            return render_template("register.html", error="Пароли не совпадают")
+            return render_template(
+                "register.html",
+                error="Пароли не совпадают",
+                form_data=form_data,
+            )
 
         password_hash = generate_password_hash(password)
 
-        conn = get_db_connection()
+        conn = None
         try:
+            conn = get_db_connection()
             with conn.cursor() as cursor:
                 cursor.execute("SELECT id FROM users WHERE LOWER(email) = %s LIMIT 1", (email,))
                 if cursor.fetchone():
-                    return render_template("register.html", error="Пользователь с таким email уже существует")
+                    return render_template(
+                        "register.html",
+                        error="Пользователь с таким email уже существует",
+                        form_data=form_data,
+                    )
 
                 if role == "admin":
                     department_id = resolve_department_id(cursor, department_name, allow_none=True)
@@ -331,13 +366,18 @@ def register():
                 )
             conn.commit()
         except pymysql.MySQLError as err:
-            return render_template("register.html", error=f"Ошибка базы данных: {err}")
+            return render_template(
+                "register.html",
+                error=f"Ошибка базы данных: {err}",
+                form_data=form_data,
+            )
         finally:
-            conn.close()
+            if conn:
+                conn.close()
 
         return redirect(url_for("login"))
 
-    return render_template("register.html")
+    return render_template("register.html", form_data={})
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -346,8 +386,9 @@ def login():
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
 
-        conn = get_db_connection()
+        conn = None
         try:
+            conn = get_db_connection()
             with conn.cursor() as cursor:
                 users_cols = get_table_columns(cursor, "users")
                 name_col = get_name_column(users_cols) or "full_name"
@@ -377,8 +418,11 @@ def login():
                             department_name = dep_row["name"]
                     except pymysql.MySQLError:
                         department_name = None
+        except pymysql.MySQLError as err:
+            return render_template("login.html", error=f"Ошибка базы данных: {err}")
         finally:
-            conn.close()
+            if conn:
+                conn.close()
 
         if not user or not check_password_hash(user["password_hash"], password):
             return render_template("login.html", error="Неверный email или пароль")
@@ -413,8 +457,9 @@ def index():
     counts = {"total": 0, "new": 0, "in_progress": 0, "done": 0}
     tickets = []
 
-    conn = get_db_connection()
+    conn = None
     try:
+        conn = get_db_connection()
         with conn.cursor() as cursor:
             cols = get_tickets_columns(cursor)
             author_col = get_tickets_author_column(cursor)
@@ -562,7 +607,8 @@ def index():
     except pymysql.MySQLError as err:
         return f"Ошибка работы с таблицей tickets: {err}", 500
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
     user_info = get_current_user_info()
     return render_template(
@@ -582,8 +628,9 @@ def view_ticket(ticket_id):
     if "user_id" not in session:
         return redirect(url_for("login"))
 
-    conn = get_db_connection()
+    conn = None
     try:
+        conn = get_db_connection()
         with conn.cursor() as cursor:
             cols = get_tickets_columns(cursor)
             author_col = get_tickets_author_column(cursor)
@@ -654,8 +701,11 @@ def view_ticket(ticket_id):
                 (ticket_id,),
             )
             ticket = cursor.fetchone()
+    except pymysql.MySQLError as err:
+        return f"Ошибка базы данных: {err}", 500
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
     if not ticket:
         return "Заявка не найдена.", 404
@@ -670,8 +720,9 @@ def edit_ticket(ticket_id):
         return redirect(url_for("login"))
 
     user_info = get_current_user_info()
-    conn = get_db_connection()
+    conn = None
     try:
+        conn = get_db_connection()
         with conn.cursor() as cursor:
             if not can_edit_or_delete_ticket(cursor, ticket_id):
                 return "Доступ запрещён: редактировать заявки может только сотрудник — автор заявки.", 403
@@ -757,8 +808,11 @@ def edit_ticket(ticket_id):
                 )
                 conn.commit()
                 return redirect(url_for("index"))
+    except pymysql.MySQLError as err:
+        return f"Ошибка базы данных: {err}", 500
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
     return render_template(
         "create_ticket.html",
@@ -827,8 +881,9 @@ def create_ticket():
                 uploaded_file.save(target_path)
                 attachment_filename = safe_name
 
-        conn = get_db_connection()
+        conn = None
         try:
+            conn = get_db_connection()
             with conn.cursor() as cursor:
                 cols = get_tickets_columns(cursor)
                 author_col = get_tickets_author_column(cursor)
@@ -889,7 +944,8 @@ def create_ticket():
                 **user_info,
             )
         finally:
-            conn.close()
+            if conn:
+                conn.close()
 
         return redirect(url_for("index"))
 
@@ -914,8 +970,9 @@ def change_ticket_status(ticket_id):
     if new_status not in ("in_progress", "done"):
         return redirect(url_for("index"))
 
-    conn = get_db_connection()
+    conn = None
     try:
+        conn = get_db_connection()
         with conn.cursor() as cursor:
             cols = get_tickets_columns(cursor)
             if "status" in cols:
@@ -924,8 +981,11 @@ def change_ticket_status(ticket_id):
                     (new_status, ticket_id),
                 )
                 conn.commit()
+    except pymysql.MySQLError as err:
+        return f"Ошибка базы данных: {err}", 500
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
     return redirect(url_for("index"))
 
@@ -935,16 +995,20 @@ def delete_ticket(ticket_id):
     if "user_id" not in session:
         return redirect(url_for("login"))
 
-    conn = get_db_connection()
+    conn = None
     try:
+        conn = get_db_connection()
         with conn.cursor() as cursor:
             if not can_edit_or_delete_ticket(cursor, ticket_id):
                 return "Доступ запрещён: удалять заявки может только сотрудник — автор заявки.", 403
 
             cursor.execute("DELETE FROM tickets WHERE id = %s", (ticket_id,))
             conn.commit()
+    except pymysql.MySQLError as err:
+        return f"Ошибка базы данных: {err}", 500
     finally:
-        conn.close()
+        if conn:
+            conn.close()
 
     return redirect(url_for("index"))
 
