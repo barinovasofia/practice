@@ -68,12 +68,42 @@
       border: 1px solid #cbd5e1;
       background: #ffffff;
       font-size: 14px;
+      color: #0f172a;
       outline: none;
     }
 
     input:focus,
     select:focus {
       border-color: #4f46e5;
+    }
+
+    .role-buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .role-btn {
+      height: 38px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .role-btn:hover {
+      background: #f8fafc;
+      border-color: #94a3b8;
+    }
+
+    .role-btn.active {
+      background: #eef2ff;
+      border-color: #4f46e5;
+      color: #4f46e5;
     }
 
     .btn-submit {
@@ -112,12 +142,15 @@
     <h1 class="auth-title">Регистрация</h1>
 
     {% set fd = form_data or {} %}
+    {% set current_role = fd.role if fd.role in ('user', 'admin') else 'user' %}
 
     {% if error %}
       <div class="error-box">{{ error }}</div>
     {% endif %}
 
     <form method="POST" action="/register">
+      <input type="hidden" id="role" name="role" value="{{ current_role }}" />
+
       <div class="field">
         <label for="full_name">ФИО</label>
         <input type="text" id="full_name" name="full_name" value="{{ fd.full_name or '' }}" required />
@@ -129,11 +162,25 @@
       </div>
 
       <div class="field">
-        <label for="role">Роль</label>
-        <select id="role" name="role" onchange="toggleDept()">
-          <option value="user" {% if (fd.role or 'user') == 'user' %}selected{% endif %}>Сотрудник</option>
-          <option value="admin" {% if fd.role == 'admin' %}selected{% endif %}>Администратор</option>
-        </select>
+        <label>Роль</label>
+        <div class="role-buttons">
+          <button
+            type="button"
+            id="btn-role-user"
+            class="role-btn {% if current_role == 'user' %}active{% endif %}"
+            onclick="selectRole('user')"
+          >
+            Сотрудник
+          </button>
+          <button
+            type="button"
+            id="btn-role-admin"
+            class="role-btn {% if current_role == 'admin' %}active{% endif %}"
+            onclick="selectRole('admin')"
+          >
+            Администратор
+          </button>
+        </div>
       </div>
 
       <div class="field" id="dept-field">
@@ -165,11 +212,26 @@
   </div>
 
   <script>
-    function toggleDept() {
-      const role = document.getElementById("role").value;
-      document.getElementById("dept-field").style.display = role === "admin" ? "none" : "block";
+    function selectRole(role) {
+      const roleInput = document.getElementById("role");
+      const btnUser = document.getElementById("btn-role-user");
+      const btnAdmin = document.getElementById("btn-role-admin");
+      const deptField = document.getElementById("dept-field");
+
+      roleInput.value = role;
+
+      if (role === "admin") {
+        btnAdmin.classList.add("active");
+        btnUser.classList.remove("active");
+        deptField.style.display = "none";
+      } else {
+        btnUser.classList.add("active");
+        btnAdmin.classList.remove("active");
+        deptField.style.display = "block";
+      }
     }
-    toggleDept();
+
+    selectRole(document.getElementById("role").value || "user");
   </script>
 </body>
 </html>
